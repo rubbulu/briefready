@@ -1,37 +1,65 @@
 @import "tailwindcss";
 
-@theme {
-  --font-serif: "Fraunces", Georgia, Cambria, "Times New Roman", serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+:root {
+  /* Neo-Paper Canvas & Ink */
+  --bg-paper: #FBF8F1;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #F3EFE4;
+  --ink: #1A1A1A;
+  --ink-muted: #4A4A4A;
+  --ink-disabled: #6B6B6B;
 
-  --color-paper: #FBF9F5;
-  --color-paper-warm: #F4F0E8;
-  --color-ink: #0F1B2D;
-  --color-ink-muted: #4A5568;
-  --color-rule: #E4DFD4;
-  --color-cobalt: #1D4ED8;
-  --color-cobalt-dark: #1E40AF;
+  /* Single Accent: Red-Pen Vermilion */
+  --accent: #D93A22;
+  --accent-hover: #BD301B;
+  --accent-text: #B42B16;
+  --ink-on-accent: #FFFFFF;
+
+  /* Semantic Status Colours (status only) */
+  --status-clear: #1E7A46;
+  --status-clear-bg: rgba(30, 122, 70, 0.10);
+  --status-unclear: #C98A0B;
+  --status-unclear-text: #855800;
+  --status-unclear-bg: rgba(201, 138, 11, 0.14);
+  --status-missing: #D93A22;
+  --status-missing-text: #B42B16;
+
+  /* Marker Highlights on Paper */
+  --marker-clear: rgba(30, 122, 70, 0.20);
+  --marker-unclear: rgba(201, 138, 11, 0.24);
+}
+
+@theme {
+  --font-serif: "Instrument Serif", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
   html {
-    background-color: #FBF9F5;
-    color: #0F1B2D;
+    background-color: var(--bg-paper);
+    color: var(--ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #FBF9F5;
-    color: #0F1B2D;
+    background-color: var(--bg-paper);
+    color: var(--ink);
   }
 
   h1, h2, h3, .font-editorial {
     font-family: var(--font-serif);
+    letter-spacing: -0.025em;
+  }
+
+  ::selection {
+    background-color: rgba(217, 58, 34, 0.18);
+    color: var(--ink);
   }
 }
 
@@ -39,36 +67,126 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle editorial highlighter-marker styling for verified quotes */
-.quote-mark-confirmed {
-  background-color: rgba(21, 128, 61, 0.13);
-  border-bottom: 2px solid rgba(21, 128, 61, 0.45);
-  border-radius: 2px;
-  padding: 0.05em 0.12em;
-  transition: background-color 160ms ease, box-shadow 160ms ease;
+/* Neo-Paper Flat Card with 1px Ink Border & Hard 4px Offset Shadow */
+.neo-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  border-radius: 8px;
 }
 
-.quote-mark-confirmed-active {
-  background-color: rgba(21, 128, 61, 0.28);
-  border-bottom: 2px solid #15803D;
-  box-shadow: 0 0 0 2px rgba(21, 128, 61, 0.25);
+.neo-card-sm {
+  background-color: var(--bg-card);
+  border: 1px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-radius: 6px;
 }
 
-.quote-mark-unclear {
-  background-color: rgba(217, 119, 6, 0.16);
-  border-bottom: 2px solid rgba(180, 83, 9, 0.45);
-  border-radius: 2px;
-  padding: 0.05em 0.12em;
-  transition: background-color 160ms ease, box-shadow 160ms ease;
+/* Soft desk shadow for the torn-edge legal sheet */
+.paper-sheet-shadow {
+  box-shadow:
+    0 24px 48px -18px rgba(26, 26, 26, 0.18),
+    0 6px 16px -4px rgba(26, 26, 26, 0.08);
 }
 
-.quote-mark-unclear-active {
-  background-color: rgba(217, 119, 6, 0.34);
-  border-bottom: 2px solid #B45309;
-  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.28);
+/* Ruled notebook lines aligned to 36px textarea line-height */
+.ruled-paper-lines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 35px,
+    rgba(26, 26, 26, 0.11) 35px,
+    rgba(26, 26, 26, 0.11) 36px
+  );
+  background-size: 100% 36px;
+  background-position: 0 10px;
+}
+
+.neo-btn-primary {
+  background-color: var(--accent);
+  color: var(--ink-on-accent);
+  border: 1px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  border-radius: 6px;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease;
+}
+
+.neo-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 var(--ink);
+}
+
+.neo-btn-primary:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.neo-btn-secondary {
+  background-color: var(--bg-card);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-radius: 6px;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 140ms ease;
+}
+
+.neo-btn-secondary:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.neo-btn-secondary:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+@keyframes markerActivePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(217, 58, 34, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(217, 58, 34, 0.18);
+  }
+  100% {
+    box-shadow: 0 0 0 2px rgba(217, 58, 34, 0.3);
+  }
+}
+
+.quote-glow-pulse {
+  animation: markerActivePulse 900ms cubic-bezier(0.16, 1, 0.3, 1) 2;
+}
+
+/* Skeleton shimmer on paper */
+@keyframes shimmerSlide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    #F3EFE4 25%,
+    #E7E1D2 50%,
+    #F3EFE4 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

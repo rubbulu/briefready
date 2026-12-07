@@ -1,4 +1,5 @@
 import {
+  AlertCircle,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -6,7 +7,6 @@ import {
   ChevronRight,
   HelpCircle,
   MessageSquare,
-  Minus,
   ShieldAlert,
   ShieldCheck,
   X,
@@ -51,7 +51,6 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
     ? previewVersionOverride ?? 2
     : 1;
   const activeResult = activeVersion === 2 ? PREVIEW_RESULT_V2 : DEMO_RESULT_V1;
-  const nonAssumptions = activeResult.nonAssumptions ?? [];
 
   const clearItems = activeResult.items.filter((i) => i.status === 'clear');
   const unclearItems = activeResult.items.filter((i) => i.status === 'unclear');
@@ -62,77 +61,77 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="preview-modal-title"
-      className="fixed inset-0 z-50 bg-[#FBF9F5] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-50 bg-[var(--bg-paper)] flex flex-col overflow-hidden"
     >
-      {/* Top Preview Header */}
-      <header className="border-b border-[#E4DFD4] bg-white px-4 sm:px-6 lg:px-8 py-3.5 shrink-0">
-        <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      {/* Top Paper Header */}
+      <header className="border-b border-[var(--ink)] bg-[var(--bg-card)] text-[var(--ink)] px-4 sm:px-6 lg:px-8 py-3.5 shrink-0">
+        <div className="max-w-[1100px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#4A5568]">
-              <span className="font-mono font-medium text-[#1D4ED8] tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
+              <span className="font-semibold text-[var(--accent-text)] tabular-nums">
                 Step {step} of 7
               </span>
               <span aria-hidden="true">·</span>
-              <span className="font-semibold text-[#0F1B2D]">
+              <span className="font-semibold text-[var(--ink)]">
                 {currentInfo.actorLabel}
               </span>
             </div>
             <h2
               id="preview-modal-title"
-              className="font-serif text-lg sm:text-xl font-semibold text-[#0F1B2D] truncate"
+              className="font-serif text-xl sm:text-2xl text-[var(--ink)] truncate"
             >
               How BriefReady is used in real life
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowNonAssumptions((prev) => !prev)}
               aria-pressed={showNonAssumptions}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold rounded-[6px] border border-[var(--ink)] transition-all whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 showNonAssumptions
-                  ? 'bg-[#0F1B2D] text-white border-[#0F1B2D]'
-                  : 'bg-[#F4F0E8] text-[#0F1B2D] border-[#D8D1C5] hover:bg-[#EAE3D5]'
+                  ? 'neo-btn-primary'
+                  : 'neo-btn-secondary'
               }`}
             >
               <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Show what BriefReady did NOT assume</span>
+              <span>What we did NOT assume</span>
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-[#0F1B2D] bg-white border border-[#D8D1C5] rounded-lg hover:bg-[#F4F0E8] transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
+              className="neo-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
               <X className="w-4 h-4" aria-hidden="true" />
-              <span>Close preview</span>
+              <span>Close</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Step Narrator Strip */}
-      <div className="border-b border-[#E4DFD4] bg-[#F4F0E8]/70 px-4 sm:px-6 lg:px-8 py-2.5 shrink-0">
-        <div className="max-w-[1320px] mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div className="border-b border-[var(--ink)] bg-[var(--bg-subtle)] px-4 sm:px-6 lg:px-8 py-2.5 shrink-0">
+        <div className="max-w-[1100px] mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
-            <span className="text-sm font-semibold text-[#0F1B2D]">
+            <span className="text-sm font-semibold text-[var(--ink)]">
               {currentInfo.title}
             </span>
-            <span className="hidden md:inline text-[#CBD5E1] mx-2" aria-hidden="true">
+            <span className="hidden md:inline text-[var(--ink-muted)] mx-2" aria-hidden="true">
               —
             </span>
-            <span className="block md:inline text-xs sm:text-sm text-[#4A5568]">
+            <span className="block md:inline text-xs sm:text-sm text-[var(--ink-muted)]">
               {currentInfo.description}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto pt-1 sm:pt-0">
             <button
               type="button"
               onClick={() => setStep((s) => Math.max(1, s - 1))}
               disabled={step <= 1}
-              className="inline-flex items-center gap-1 px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-white border border-[#D8D1C5] text-[#0F1B2D] rounded-lg hover:bg-[#F4F0E8] disabled:opacity-40 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
+              className="neo-btn-secondary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-3.5 py-2 sm:py-1.5 min-h-[44px] sm:min-h-[38px] text-xs font-semibold disabled:opacity-40 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-subtle)]"
             >
               <ChevronLeft className="w-4 h-4" aria-hidden="true" />
               <span>Back</span>
@@ -140,88 +139,94 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
 
             <button
               type="button"
-              onClick={() => setStep((s) => Math.min(7, s + 1))}
-              disabled={step >= 7}
-              className="inline-flex items-center gap-1 px-3.5 py-1.5 min-h-[36px] text-xs font-semibold bg-[#1D4ED8] text-white rounded-lg hover:bg-[#1E40AF] disabled:opacity-40 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F1B2D]"
+              onClick={step === 7 ? onClose : () => setStep((s) => Math.min(7, s + 1))}
+              aria-label={step === 7 ? 'Finished, close walkthrough' : 'Next step'}
+              className="neo-btn-primary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-4 py-2 sm:py-1.5 min-h-[44px] sm:min-h-[38px] text-xs font-semibold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-subtle)]"
             >
               <span>{step === 7 ? 'Finished' : 'Next'}</span>
-              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              {step === 7 ? (
+                <Check className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              )}
             </button>
           </div>
         </div>
       </div>
 
       {/* Main Split View */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5">
-        <div className="max-w-[1320px] mx-auto space-y-4">
+      <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="max-w-[1100px] mx-auto space-y-5">
           {showNonAssumptions && (
-            <div className="rounded-xl border border-[#0F1B2D] bg-[#0F1B2D] text-white p-4">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#93C5FD]">
-                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                <span>What BriefReady refused to assume (Version {activeVersion})</span>
+            <div className="neo-card p-4 border-dashed border-[var(--status-missing)]">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[var(--status-missing-text)]">
+                <ShieldAlert className="w-4 h-4 text-[var(--status-missing)]" aria-hidden="true" />
+                <span>Missing items BriefReady did NOT assume (Version {activeVersion})</span>
               </div>
-              <ul className="mt-2 grid sm:grid-cols-2 gap-2 text-xs text-[#E2E8F0]">
-                {nonAssumptions.map((line, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <Minus className="w-3.5 h-3.5 mt-0.5 text-[#93C5FD] shrink-0" aria-hidden="true" />
-                    <span>{line}</span>
+              <ul className="mt-2.5 grid sm:grid-cols-2 gap-2 text-xs text-[var(--ink)]">
+                {missingItems.map((item) => (
+                  <li key={item.id} className="flex items-start gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 mt-0.5 text-[var(--status-missing)] shrink-0" aria-hidden="true" />
+                    <span>
+                      <strong>{item.point}:</strong> {item.why}
+                    </span>
                   </li>
                 ))}
               </ul>
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left: Chat Window */}
             <section
               aria-label="Client and builder chat"
-              className="lg:col-span-5 bg-white border border-[#E4DFD4] rounded-xl overflow-hidden"
+              className="lg:col-span-5 neo-card overflow-hidden"
             >
-              <div className="px-4 py-3 border-b border-[#E4DFD4] bg-[#F4F0E8]/60 flex items-center justify-between">
+              <div className="px-4 py-3 border-b border-[var(--ink)] bg-[var(--bg-subtle)] flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <MessageSquare className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
-                  <span className="text-sm font-semibold text-[#0F1B2D]">
+                  <MessageSquare className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
+                  <span className="text-sm font-semibold text-[var(--ink)]">
                     Client chat thread
                   </span>
                 </div>
-                <span className="text-xs text-[#4A5568]">Meera &amp; You</span>
+                <span className="text-xs text-[var(--ink-muted)]">Meera &amp; You</span>
               </div>
 
               <div className="p-4 space-y-4">
                 <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[#4A5568]">
+                  <div className="text-xs font-semibold text-[var(--ink-muted)]">
                     Client (Meera) · 10:04 AM
                   </div>
-                  <div className="rounded-xl rounded-tl-sm bg-[#F4F0E8] border border-[#E4DFD4] px-3.5 py-3 text-sm text-[#0F1B2D] leading-relaxed">
+                  <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--ink)]/30 px-3.5 py-3 text-sm text-[var(--ink)] leading-relaxed">
                     {DEMO_REQUEST_TEXT}
                   </div>
                 </div>
 
                 {step >= 4 && (
                   <div className="space-y-1 flex flex-col items-end">
-                    <div className="text-xs font-semibold text-[#1D4ED8]">
+                    <div className="text-xs font-semibold text-[var(--accent-text)]">
                       Builder (You) · 10:09 AM
                     </div>
-                    <div className="rounded-xl rounded-tr-sm bg-[#1D4ED8] text-white px-3.5 py-3 text-xs sm:text-sm leading-relaxed max-w-[95%] space-y-1.5">
-                      <p className="font-medium">
+                    <div className="rounded-[6px] bg-[var(--bg-card)] border border-[var(--ink)] text-[var(--ink)] px-3.5 py-3 text-xs sm:text-sm leading-relaxed max-w-[95%] space-y-1.5">
+                      <p className="font-semibold">
                         Hi Meera, thanks for sending this over! Before I begin, could you clarify these points?
                       </p>
-                      <ol className="list-decimal list-inside space-y-1 text-[#EFF6FF]">
+                      <ol className="list-decimal list-inside space-y-1 text-[var(--ink)]">
                         {DEMO_RESULT_V1.questions.map((q) => (
                           <li key={q.id}>{q.question}</li>
                         ))}
                       </ol>
-                      <p className="text-[#DBEAFE] text-xs pt-0.5">Thanks so much!</p>
+                      <p className="text-[var(--ink-muted)] text-xs pt-0.5">Thanks so much!</p>
                     </div>
                   </div>
                 )}
 
                 {step >= 5 && (
                   <div className="space-y-1">
-                    <div className="text-xs font-semibold text-[#4A5568]">
+                    <div className="text-xs font-semibold text-[var(--ink-muted)]">
                       Client (Meera) · 10:22 AM
                     </div>
-                    <div className="rounded-xl rounded-tl-sm bg-[#F4F0E8] border border-[#E4DFD4] px-3.5 py-3 text-sm text-[#0F1B2D] leading-relaxed">
+                    <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--ink)]/30 px-3.5 py-3 text-sm text-[var(--ink)] leading-relaxed">
                       {PREVIEW_CLIENT_REPLY}
                     </div>
                   </div>
@@ -229,32 +234,40 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
 
                 {step === 7 && (
                   <div className="space-y-1 flex flex-col items-end">
-                    <div className="text-xs font-semibold text-[#15803D]">
+                    <div className="text-xs font-semibold text-[var(--status-clear)]">
                       Builder (You) · 10:26 AM
                     </div>
-                    <div className="rounded-xl rounded-tr-sm bg-[#0F1B2D] text-white px-3.5 py-3 text-xs sm:text-sm leading-relaxed max-w-[95%]">
-                      Perfect — here is our Version 2 brief and checklist (7 of 8 key fields confirmed; hosting &amp; domain noted as To be confirmed). Ready to begin!
+                    <div className="rounded-[6px] bg-[var(--ink)] text-white px-3.5 py-3 text-xs sm:text-sm leading-relaxed max-w-[95%]">
+                      Perfect — here is our Version 2 brief and checklist (7 of 8 confirmed; hosting &amp; domain noted as To be confirmed). Ready to begin!
                     </div>
                   </div>
                 )}
               </div>
             </section>
 
-            {/* Right: New 3-part BriefReady Interface */}
+            {/* Right: BriefReady Workspace Snapshot */}
             <section
               aria-label="BriefReady live interface state"
-              className="lg:col-span-7 bg-white border border-[#E4DFD4] rounded-xl p-4 sm:p-5 space-y-4"
+              className="lg:col-span-7 neo-card p-5 space-y-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E4DFD4]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ink)]/20">
                 <div>
-                  <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">
-                    BriefReady Workspace
+                  <h3 className="font-serif text-2xl text-[var(--ink)]">
+                    BriefReady Markup
                   </h3>
-                  <p className="text-xs text-[#4A5568]">
+                  <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                     {step === 1 && 'Waiting for the builder to paste Meera’s message...'}
-                    {step === 2 && 'Original message pasted — ready to review.'}
-                    {step >= 3 &&
-                      `${activeResult.confirmedUniversalCount} of 8 key fields confirmed · Verified quotes: ${activeResult.verification.verifiedCount} of ${activeResult.verification.attemptedCount}`}
+                    {step === 2 && 'Original message pasted — ready to scan.'}
+                    {step >= 3 && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[var(--status-clear)]" aria-hidden="true" />
+                        <span>
+                          {activeResult.confirmedUniversalCount} of 8 confirmed ·{' '}
+                          {activeResult.verification.verifiedCount} of{' '}
+                          {activeResult.verification.attemptedCount} quotes verified in the original
+                        </span>
+                      </span>
+                    )}
                   </p>
                 </div>
 
@@ -262,61 +275,59 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
                   <div
                     role="group"
                     aria-label="Switch preview version"
-                    className="inline-flex items-center p-0.5 bg-[#F4F0E8] border border-[#D8D1C5] rounded-lg"
+                    className="inline-flex items-center p-0.5 bg-[var(--bg-paper)] border border-[var(--ink)] rounded-[6px]"
                   >
                     <button
                       type="button"
                       onClick={() => setPreviewVersionOverride(1)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-[4px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         activeVersion === 1
-                          ? 'bg-white text-[#0F1B2D] shadow-xs'
-                          : 'text-[#4A5568] hover:text-[#0F1B2D]'
+                          ? 'bg-[var(--accent)] text-white'
+                          : 'text-[var(--ink)] hover:bg-[var(--bg-subtle)]'
                       }`}
                     >
-                      Version 1
+                      v1
                     </button>
                     <button
                       type="button"
                       onClick={() => setPreviewVersionOverride(2)}
-                      className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-[4px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                         activeVersion === 2
-                          ? 'bg-white text-[#15803D] shadow-xs'
-                          : 'text-[#4A5568] hover:text-[#0F1B2D]'
+                          ? 'bg-[var(--status-clear)] text-white'
+                          : 'text-[var(--ink)] hover:bg-[var(--bg-subtle)]'
                       }`}
                     >
-                      Version 2
+                      v2
                     </button>
                   </div>
                 )}
               </div>
 
               {step === 1 && (
-                <div className="rounded-lg border border-dashed border-[#D8D1C5] bg-[#FBF9F5] p-8 text-center text-sm text-[#4A5568]">
+                <div className="rounded-[6px] border border-dashed border-[var(--ink)]/45 bg-[var(--bg-paper)] p-8 text-center text-sm text-[var(--ink-muted)]">
                   Meera just sent her request in chat. Click <strong>Next</strong> to paste it into BriefReady.
                 </div>
               )}
 
               {step === 2 && (
                 <div className="space-y-3">
-                  <div className="text-xs font-semibold text-[#0F1B2D]">
-                    1. Understand the request — Pasted text
+                  <div className="text-xs font-semibold text-[var(--ink)]">
+                    Paste — Original message
                   </div>
-                  <div className="rounded-lg border border-[#D8D1C5] bg-[#FBF9F5] p-4 text-sm text-[#0F1B2D] leading-relaxed">
+                  <div className="rounded-[6px] border border-[var(--ink)]/30 bg-[var(--bg-paper)] p-4 text-xs sm:text-sm text-[var(--ink)] leading-relaxed">
                     {DEMO_REQUEST_TEXT}
-                  </div>
-                  <div className="text-xs text-[#4A5568]">
-                    Click <strong>Next</strong> to run the review.
                   </div>
                 </div>
               )}
 
               {step >= 3 && (
                 <div className="space-y-4">
-                  {/* Progress Bar */}
-                  <div className="h-2 w-full bg-[#EFEAE0] rounded-full overflow-hidden">
+                  <div className="h-2.5 w-full bg-[var(--bg-paper)] border border-[var(--ink)] rounded-full overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        activeVersion === 2 ? 'bg-[#15803D]' : 'bg-[#1D4ED8]'
+                      className={`h-full transition-all duration-300 ${
+                        activeVersion === 2
+                          ? 'bg-[var(--status-clear)]'
+                          : 'bg-[var(--accent)]'
                       }`}
                       style={{
                         width: `${Math.round((activeResult.confirmedUniversalCount / 8) * 100)}%`,
@@ -325,13 +336,13 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
                   </div>
 
                   {step === 7 && activeVersion === 2 && (
-                    <div className="rounded-xl border border-[#BBF7D0] bg-[#DCFCE7]/50 px-4 py-3 flex items-center gap-3">
-                      <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" aria-hidden="true" />
+                    <div className="rounded-[6px] border border-[var(--status-clear)] bg-[var(--bg-paper)] px-4 py-3 flex items-center gap-3">
+                      <CheckCircle2 className="w-5 h-5 text-[var(--status-clear)] shrink-0" aria-hidden="true" />
                       <div>
-                        <div className="text-sm font-semibold text-[#0F1B2D]">
+                        <div className="text-sm font-semibold text-[var(--ink)]">
                           Both sides now agree before work begins.
                         </div>
-                        <div className="text-xs text-[#4A5568]">
+                        <div className="text-xs text-[var(--ink-muted)]">
                           Version 2 brief is verified against Meera’s exact words.
                         </div>
                       </div>
@@ -339,139 +350,77 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
                   )}
 
                   {activeVersion === 2 && activeResult.whatChanged && (
-                    <div className="rounded-lg border border-[#E4DFD4] bg-[#FBF9F5] p-3.5 space-y-2">
-                      <div className="text-xs font-semibold text-[#0F1B2D]">
-                        What changed (Version 1 → Version 2)
+                    <div className="rounded-[6px] border border-[var(--ink)]/25 bg-[var(--bg-paper)] p-3.5 space-y-2">
+                      <div className="text-xs font-semibold text-[var(--ink)]">
+                        Version changes (v1 → v2) · +{activeResult.whatChanged.length} clarified
                       </div>
                       <ul className="space-y-1">
                         {activeResult.whatChanged.map((c, idx) => (
                           <li key={idx} className="text-xs flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-[#0F1B2D]">{c.field}:</span>
-                            <span className="text-[#4A5568] capitalize">{c.from}</span>
-                            <ArrowRight className="w-3 h-3 text-[#1D4ED8]" aria-hidden="true" />
-                            <span className="text-[#15803D] font-semibold capitalize">{c.to}</span>
-                            <span className="text-[#4A5568]">— {c.summary}</span>
+                            <span className="font-semibold text-[var(--ink)]">{c.field}:</span>
+                            <span className="text-[var(--ink-muted)] line-through decoration-[#D93A22] decoration-2 capitalize">
+                              {c.from}
+                            </span>
+                            <ArrowRight className="w-3 h-3 text-[var(--accent)]" aria-hidden="true" />
+                            <span className="text-[var(--status-clear)] font-semibold capitalize">
+                              {c.to}
+                            </span>
+                            <span className="text-[var(--ink-muted)]">— {c.summary}</span>
                           </li>
                         ))}
                       </ul>
                     </div>
                   )}
 
-                  {/* Section 1 summary: 3 columns */}
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-semibold text-[#0F1B2D] tabular-nums">
-                        1. Understand the request — {clearItems.length} clear, {unclearItems.length} unclear, {missingItems.length} missing
-                      </span>
+                  <div className="grid sm:grid-cols-3 gap-2.5">
+                    <div className="rounded-[6px] border border-[var(--status-clear)] bg-[var(--bg-paper)] p-3 space-y-1.5">
+                      <div className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--status-clear)]">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Clear ({clearItems.length})</span>
+                      </div>
+                      <ul className="space-y-1.5 text-xs text-[var(--ink)]">
+                        {clearItems.map((item) => (
+                          <li key={item.id}>
+                            <div className="font-medium">{item.point}</div>
+                            <div className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--ink-muted)]">
+                              <Check className="w-3 h-3 text-[var(--status-clear)] shrink-0" aria-hidden="true" />
+                              <span>“{item.quote}”</span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <div className="grid sm:grid-cols-3 gap-2.5">
-                      <div className="rounded-lg border border-[#E4DFD4] bg-[#FBF9F5] p-3 space-y-1.5">
-                        <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D]">
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Clear ({clearItems.length})</span>
-                        </div>
-                        <ul className="space-y-1.5 text-xs text-[#0F1B2D]">
-                          {clearItems.map((item) => (
+
+                    <div className="rounded-[6px] border border-[var(--status-unclear)] bg-[var(--bg-paper)] p-3 space-y-1.5">
+                      <div className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--status-unclear-text)]">
+                        <HelpCircle className="w-3.5 h-3.5 text-[var(--status-unclear)]" aria-hidden="true" />
+                        <span>Unclear ({unclearItems.length})</span>
+                      </div>
+                      {unclearItems.length === 0 ? (
+                        <p className="text-xs text-[var(--status-clear)]">None left</p>
+                      ) : (
+                        <ul className="space-y-1.5 text-xs text-[var(--ink)]">
+                          {unclearItems.map((item) => (
                             <li key={item.id}>
                               <div className="font-medium">{item.point}</div>
-                              <div className="font-serif italic text-[11px] text-[#4A5568]">
+                              <div className="font-mono text-[11px] text-[var(--ink-muted)]">
                                 “{item.quote}”
                               </div>
                             </li>
                           ))}
                         </ul>
-                      </div>
-
-                      <div className="rounded-lg border border-[#E4DFD4] bg-[#FBF9F5] p-3 space-y-1.5">
-                        <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#B45309]">
-                          <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Unclear ({unclearItems.length})</span>
-                        </div>
-                        {unclearItems.length === 0 ? (
-                          <p className="text-xs text-[#15803D]">None left</p>
-                        ) : (
-                          <ul className="space-y-1.5 text-xs text-[#0F1B2D]">
-                            {unclearItems.map((item) => (
-                              <li key={item.id}>
-                                <div className="font-medium">{item.point}</div>
-                                <div className="font-serif italic text-[11px] text-[#4A5568]">
-                                  “{item.quote}”
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-
-                      <div className="rounded-lg border border-[#E4DFD4] bg-[#FBF9F5] p-3 space-y-1.5">
-                        <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#475569]">
-                          <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Missing ({missingItems.length})</span>
-                        </div>
-                        <ul className="space-y-1 text-xs text-[#0F1B2D]">
-                          {missingItems.map((item) => (
-                            <li key={item.id} className="font-medium">
-                              {item.point}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Section 2 + Section 3 Snapshot */}
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-lg border border-[#E4DFD4] bg-white p-3 text-xs space-y-1.5">
-                      <div className="font-semibold text-[#0F1B2D]">
-                        2. Checklist &amp; Brief (v{activeVersion})
-                      </div>
-                      <div>
-                        <span className="text-[#4A5568]">Must have: </span>
-                        <span className="text-[#15803D] font-semibold">
-                          {activeResult.checklist.filter((c) => c.group === 'must_have').length} clear tasks
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[#4A5568]">Budget: </span>
-                        <span
-                          className={
-                            activeResult.brief.budget === 'To be confirmed'
-                              ? 'italic text-[#B45309] font-medium'
-                              : 'text-[#0F1B2D] font-medium'
-                          }
-                        >
-                          {activeResult.brief.budget}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[#4A5568]">Revisions: </span>
-                        <span
-                          className={
-                            activeResult.brief.revisionsAndApproval === 'To be confirmed'
-                              ? 'italic text-[#B45309] font-medium'
-                              : 'text-[#0F1B2D] font-medium'
-                          }
-                        >
-                          {activeResult.brief.revisionsAndApproval}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[#4A5568]">Hosting &amp; domain: </span>
-                        <span className="italic text-[#B45309] font-medium">To be confirmed</span>
-                      </div>
+                      )}
                     </div>
 
-                    <div className="rounded-lg border border-[#E4DFD4] bg-white p-3 text-xs space-y-1.5">
-                      <div className="font-semibold text-[#0F1B2D]">
-                        3. Questions for the client
+                    <div className="rounded-[6px] border border-dashed border-[var(--status-missing)] bg-[var(--bg-card)] p-3 space-y-1.5">
+                      <div className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--status-missing-text)]">
+                        <AlertCircle className="w-3.5 h-3.5 text-[var(--status-missing)]" aria-hidden="true" />
+                        <span>Missing ({missingItems.length})</span>
                       </div>
-                      <ul className="space-y-1 text-[#4A5568]">
-                        {activeResult.questions.slice(0, 3).map((q) => (
-                          <li key={q.id} className="line-clamp-2">
-                            <span className="font-semibold text-[#0F1B2D]">
-                              {q.priority === 1 ? 'Ask first' : q.priority === 2 ? 'Ask next' : 'Nice to know'}:
-                            </span>{' '}
-                            {q.question}
+                      <ul className="space-y-1 text-xs text-[var(--ink)]">
+                        {missingItems.map((item) => (
+                          <li key={item.id} className="font-medium">
+                            {item.point}
                           </li>
                         ))}
                       </ul>

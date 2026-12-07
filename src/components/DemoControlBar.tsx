@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Pause, Play, Sparkles, X } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, X } from 'lucide-react';
 import { DEMO_STEPS } from '../data/samplesAndScripts.ts';
 
 interface DemoControlBarProps {
@@ -32,18 +32,18 @@ export function DemoControlBar({
     <div
       role="region"
       aria-label="Demo playback controls"
-      className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl bg-[#0F1B2D] text-white border border-[#24344D] rounded-xl shadow-2xl px-4 py-3"
+      className="neo-card fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-3xl px-4 py-3"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-xs text-[#93C5FD] font-mono tabular-nums">
-            <span>Offline Demo</span>
+          <div className="flex items-center gap-2 text-xs text-[var(--accent-text)] font-semibold tabular-nums">
+            <span>Guided Demo</span>
             <span aria-hidden="true">·</span>
             <span>Step {currentStep} of 6</span>
           </div>
-          <p className="text-sm font-medium text-white mt-0.5 leading-snug">
+          <p className="text-sm font-medium text-[var(--ink)] mt-0.5 leading-snug">
             {isCompleted
-              ? 'Demo complete — ready to test with a real client request?'
+              ? 'Demo complete — ready to paste your own client request?'
               : stepInfo.caption}
           </p>
         </div>
@@ -53,10 +53,10 @@ export function DemoControlBar({
             <button
               type="button"
               onClick={onTryOwn}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold bg-[#1D4ED8] text-white rounded-lg hover:bg-[#2563EB] transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="neo-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
             >
-              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Try your own request</span>
+              <span>Paste your own</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           ) : (
             <>
@@ -65,7 +65,7 @@ export function DemoControlBar({
                 onClick={onBack}
                 disabled={currentStep <= 1}
                 aria-label="Previous demo step"
-                className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-medium bg-[#1B2B44] text-white rounded-lg hover:bg-[#253A5B] disabled:opacity-40 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="neo-btn-secondary inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-semibold disabled:opacity-40 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Back</span>
@@ -75,7 +75,7 @@ export function DemoControlBar({
                 type="button"
                 onClick={onTogglePlay}
                 aria-label={isPlaying ? 'Pause demo' : 'Play demo'}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#1D4ED8] text-white rounded-lg hover:bg-[#2563EB] transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="neo-btn-primary inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 {isPlaying ? (
                   <>
@@ -95,7 +95,7 @@ export function DemoControlBar({
                 onClick={onNext}
                 disabled={currentStep >= 6}
                 aria-label="Next demo step"
-                className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-medium bg-[#1B2B44] text-white rounded-lg hover:bg-[#253A5B] disabled:opacity-40 transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="neo-btn-secondary inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-semibold disabled:opacity-40 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 <span>Next</span>
                 <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -105,7 +105,7 @@ export function DemoControlBar({
                 type="button"
                 onClick={onCycleSpeed}
                 aria-label={`Change playback speed, currently ${speed}x`}
-                className="px-2.5 py-2 min-h-[38px] text-xs font-mono font-medium bg-[#1B2B44] text-[#CBD5E1] rounded-lg hover:bg-[#253A5B] hover:text-white transition-colors tabular-nums whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="neo-btn-secondary px-2.5 py-2 min-h-[38px] text-xs font-semibold tabular-nums whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
               >
                 {speed}x
               </button>
@@ -116,7 +116,7 @@ export function DemoControlBar({
             type="button"
             onClick={onExit}
             aria-label="Exit demo"
-            className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-medium text-[#CBD5E1] hover:text-white hover:bg-[#1B2B44] rounded-lg transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[38px] text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--bg-subtle)] rounded-[6px] transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Exit</span>

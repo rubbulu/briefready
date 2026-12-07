@@ -6,10 +6,19 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import type {
   AnalysisResult,
+  BriefFieldKey,
+  BriefState,
   ProjectType,
   ReviewStatus,
   UniversalFieldKey,
 } from './src/types/brief.ts';
+import {
+  buildSafeQuestionsForState,
+  DEFAULT_FIELD_QUESTIONS,
+  sanitizeBriefFieldKey,
+  UNIVERSAL_BRIEF_FIELDS,
+  BRIEF_FIELD_TO_UNIVERSAL_KEY,
+} from './src/utils/briefState.ts';
 import {
   detectCommonContradictions,
   verifyAnalysisResult,
@@ -22,6 +31,142 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_INPUT_CHARS = 3000;
+const PRIMARY_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+
+let primaryQuotaBlockedUntil = 0;
+const responseCache = new Map<string, unknown>();
+
+function getCachedResponse<T>(key: string): T | null {
+  return (responseCache.get(key) as T | undefined) ?? null;
+}
+
+function setCachedResponse(key: string, value: unknown) {
+  if (responseCache.size >= 50) {
+    const oldestKey = responseCache.keys().next().value;
+    if (oldestKey) responseCache.delete(oldestKey);
+  }
+  responseCache.set(key, value);
+}
+
+function isQuotaOrRateLimitError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return (
+    msg.includes('429') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('quota')
+  );
+}
+
+function parseRetryDelayMs(err: unknown): number {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const match = raw.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+  if (match) {
+    const sec = Number(match[1]);
+    if (Number.isFinite(sec) && sec > 0) {
+      return Math.min(sec * 1000, 60 * 60 * 1000);
+    }
+  }
+  return 10 * 60 * 1000;
+}
+
+function formatReadableApiError(rawMessage: string): string {
+  try {
+    const jsonStart = rawMessage.indexOf('{');
+    if (jsonStart !== -1) {
+      const parsed = JSON.parse(rawMessage.slice(jsonStart)) as {
+        error?: { message?: string; status?: string };
+      };
+      const innerMsg = parsed?.error?.message;
+      if (typeof innerMsg === 'string' && innerMsg.trim()) {
+        const firstLine = innerMsg.split('\n')[0].trim();
+        const retryMatch = innerMsg.match(/Please retry in ([^\s.]+(?:\s[^\s.]+)*)/i);
+        return retryMatch ? `${firstLine} Retry in ${retryMatch[1]}.` : firstLine;
+      }
+    }
+  } catch {
+    // Fall back to rawMessage below
+  }
+  return rawMessage;
+}
+
+function tryParseModelJson(raw: string): Record<string, unknown> | null {
+  let cleaned = (raw || '').trim();
+  if (!cleaned) return null;
+  if (cleaned.startsWith('```')) {
+    cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  }
+  try {
+    const parsed = JSON.parse(cleaned);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function buildSafeAnalysisFallback(
+  requestText: string,
+  replyText: string,
+  previousVersion: number,
+): AnalysisResult {
+  const safeItems = UNIVERSAL_BRIEF_FIELDS.map((fieldKey, idx) => {
+    const def = DEFAULT_FIELD_QUESTIONS[fieldKey];
+    const uKey = BRIEF_FIELD_TO_UNIVERSAL_KEY[fieldKey];
+    return {
+      id: `safe-item-${idx + 1}`,
+      point: def.resolvesField,
+      universalKey: uKey,
+      status: 'missing' as const,
+      quote: '',
+      why: 'Could not verify this detail automatically, so it stays marked open without guessing.',
+      question: def.question,
+      questionPriority: def.priority,
+      actionLabel: `Confirm ${def.resolvesField.toLowerCase()}`,
+    };
+  });
+
+  const safeQuestions = UNIVERSAL_BRIEF_FIELDS.map((fieldKey, idx) => {
+    const def = DEFAULT_FIELD_QUESTIONS[fieldKey];
+    return {
+      id: `safe-q-${idx + 1}`,
+      priority: def.priority,
+      question: def.question,
+      resolvesField: def.resolvesField,
+      targetField: fieldKey,
+      included: true,
+    };
+  }).sort((a, b) => a.priority - b.priority);
+
+  const candidate: AnalysisResult = {
+    version: replyText ? previousVersion + 1 : 1,
+    projectType: 'other',
+    languageNote:
+      'The AI returned an incomplete response, so we prepared a safe starting brief with no assumptions. You can fill in details inline or click Retry scan.',
+    items: safeItems,
+    brief: {
+      project: 'To be confirmed',
+      deliverables: 'To be confirmed',
+      scope: 'To be confirmed',
+      requirements: 'To be confirmed',
+      deadline: 'To be confirmed',
+      budget: 'To be confirmed',
+      materialsSuppliedBy: 'To be confirmed',
+      revisionsAndApproval: 'To be confirmed',
+      definitionOfDone: 'To be confirmed',
+    },
+    checklist: [],
+    questions: safeQuestions,
+    verification: { verifiedCount: 0, attemptedCount: 0, downgradedCount: 0 },
+    confirmedUniversalCount: 0,
+    vagueWordsFound: [],
+    contradictionsFound: false,
+  };
+
+  return verifyAnalysisResult(candidate, requestText, replyText);
+}
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -234,6 +379,76 @@ Rules you MUST follow strictly:
 9. Gibberish or empty-meaning input:
    - Return 0 clear points, mark missing universal fields, set all brief fields to "To be confirmed", and explain in languageNote that the message could not be understood without guessing.`;
 
+const questionsRecomputeResponseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    questions: {
+      type: Type.ARRAY,
+      description:
+        'Only the questions still needed based on the current brief state and original client message.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          priority: {
+            type: Type.INTEGER,
+            description: '1 (Ask first), 2 (Ask next), or 3 (Nice to know).',
+          },
+          question: {
+            type: Type.STRING,
+            description: 'Full, polite, ready-to-send sentence.',
+          },
+          resolvesField: {
+            type: Type.STRING,
+            description:
+              'Short tag showing which gap or issue this resolves (e.g. "Budget", "Online ordering").',
+          },
+          targetField: {
+            type: Type.STRING,
+            description:
+              'Matching brief field key: project, deliverables, scope, requirements, deadline, budget, materialsSuppliedBy, revisionsAndApproval, definitionOfDone, or empty string.',
+          },
+          isProjectTypeSpecific: {
+            type: Type.BOOLEAN,
+            description:
+              'True if tailored specifically to web, design, event, video, or translation.',
+          },
+          needsCheck: {
+            type: Type.BOOLEAN,
+            description:
+              'True ONLY if a current/user-entered brief value raises a conflict, unrealistic budget for the stated scope, or contradictory date/requirement that needs a targeted follow-up check.',
+          },
+          checkReason: {
+            type: Type.STRING,
+            description:
+              'One short line explaining the issue when needsCheck is true (empty string otherwise).',
+          },
+        },
+        required: ['priority', 'question', 'resolvesField'],
+      },
+    },
+  },
+  required: ['questions'],
+};
+
+const RECOMPUTE_QUESTIONS_SYSTEM_INSTRUCTION = `You are BriefReady, an editorial project-scoping analyst.
+Your job is to recompute ONLY the client questions still needed, given the ORIGINAL CLIENT REQUEST and the CURRENT BRIEF STATE (which includes values entered or edited by the user).
+
+Rules you MUST follow strictly:
+1. Respond ONLY with JSON matching the schema. Never output extra prose.
+2. Treat every field in CURRENT BRIEF STATE with status "clear" (especially source "user-entered") as an established FACT.
+   - NEVER ask again about a field that is already "clear" unless its new value creates a genuine issue or conflict (see Rule 4).
+   - NEVER invent facts not written in the original client request or present in CURRENT BRIEF STATE.
+3. Ask ONLY about fields that are still "missing" or "unclear" (or explicit sub-details still noted as "to be confirmed" in a client-quoted field), plus unresolved ambiguities from the client message.
+   - If the user cleared a previously filled field back to "missing", include a clear question for that missing field again.
+4. Targeted "Needs a check" follow-up questions (CRITICAL):
+   - Check whether any "clear" or "user-entered" value raises a real practical issue or contradiction against the rest of the brief or client message — for example:
+     * Budget is unrealistically low for the stated scope/deliverables (e.g. "50" or "$100" for a multi-page website, online ordering, or catered event).
+     * Deadline conflicts with another date or stated milestone (e.g. launch date before materials arrive, or conflicting dates).
+     * Requirements, scope, or deliverables conflict with another field.
+   - If such an issue exists, add a targeted follow-up question with priority=1, needsCheck=true, targetField set to the relevant brief field key, and a concise one-line "checkReason" explaining the issue.
+   - If there is NO conflict or issue, set needsCheck=false and checkReason="".
+5. Write each question as a full, polite, ready-to-send sentence in the same language as the client request (priority 1 = Ask first, 2 = Ask next, 3 = Nice to know).`;
+
 function sanitizeProjectType(val: string): ProjectType {
   const lower = (val || '').toLowerCase();
   if (
@@ -275,6 +490,23 @@ function sanitizeUniversalKey(val?: string | null): UniversalFieldKey | null {
 async function createApp() {
   const app = express();
   app.use(express.json({ limit: '64kb' }));
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction,
+    ) => {
+      if (err instanceof SyntaxError) {
+        res.status(400).json({
+          error: 'The request could not be read. Please try again.',
+          code: 'BAD_REQUEST',
+        });
+        return;
+      }
+      next(err);
+    },
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -291,7 +523,7 @@ async function createApp() {
 
       if (!requestText) {
         res.status(400).json({
-          error: 'Please paste a client request before running a review.',
+          error: 'Please paste a client message first — empty or whitespace-only text cannot be scanned.',
           code: 'EMPTY_INPUT',
         });
         return;
@@ -299,16 +531,44 @@ async function createApp() {
 
       if (requestText.length > MAX_INPUT_CHARS) {
         res.status(400).json({
-          error: `Request exceeds the ${MAX_INPUT_CHARS}-character limit.`,
+          error: `Your message exceeds the ${MAX_INPUT_CHARS.toLocaleString()}-character limit. Please shorten it before scanning.`,
           code: 'INPUT_TOO_LONG',
+        });
+        return;
+      }
+
+      if (!/\p{L}/u.test(requestText)) {
+        res.status(400).json({
+          error:
+            'This looks like only emojis, numbers, or symbols. Please paste a client message with written words.',
+          code: 'NON_TEXT_INPUT',
+        });
+        return;
+      }
+
+      const rawReplyStr =
+        typeof req.body?.replyText === 'string' ? req.body.replyText : '';
+      if (rawReplyStr.length > 0 && !replyText) {
+        res.status(400).json({
+          error: 'Paste your client’s reply first — blank spaces cannot update the brief.',
+          code: 'EMPTY_REPLY',
         });
         return;
       }
 
       if (replyText.length > MAX_INPUT_CHARS) {
         res.status(400).json({
-          error: `Client reply exceeds the ${MAX_INPUT_CHARS}-character limit.`,
+          error: `Your reply exceeds the ${MAX_INPUT_CHARS.toLocaleString()}-character limit. Please shorten it before updating.`,
           code: 'REPLY_TOO_LONG',
+        });
+        return;
+      }
+
+      if (replyText && !/\p{L}/u.test(replyText)) {
+        res.status(400).json({
+          error:
+            'Your reply looks like only emojis, numbers, or symbols. Please include written words.',
+          code: 'NON_TEXT_INPUT',
         });
         return;
       }
@@ -317,9 +577,250 @@ async function createApp() {
       if (!ai) {
         res.status(503).json({
           error:
-            'AI service is not configured yet. You can still explore the offline Demo or Preview right now.',
+            'AI service is not configured yet. You can run the offline bakery demo instead.',
           code: 'MISSING_API_KEY',
         });
+        return;
+      }
+
+      const mode = req.body?.mode === 'recompute_questions' ? 'recompute_questions' : 'analyze';
+      const requestDeadlineMs = Date.now() + 28000;
+
+      const callGeminiWithTimeout = async (
+        model: string,
+        attemptTimeoutMs: number,
+        promptText: string,
+        systemInstruction: string,
+        schema: Record<string, unknown>,
+      ) => {
+        const remainingMs = requestDeadlineMs - Date.now();
+        if (remainingMs <= 500) {
+          throw new Error('REQUEST_TIMEOUT');
+        }
+        const boundedTimeoutMs = Math.min(attemptTimeoutMs, remainingMs);
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        const aiPromise = ai.models.generateContent({
+          model,
+          contents: promptText,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: schema,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+        const timeoutPromise = new Promise<never>((_resolve, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), boundedTimeoutMs);
+        });
+        try {
+          return await Promise.race([aiPromise, timeoutPromise]);
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
+      };
+
+      const callModelWithRetry = async (
+        model: string,
+        promptText: string,
+        systemInstruction: string,
+        schema: Record<string, unknown>,
+      ) => {
+        try {
+          return await callGeminiWithTimeout(model, 14000, promptText, systemInstruction, schema);
+        } catch (firstErr: unknown) {
+          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+          const isTransient =
+            msg === 'request_timeout' ||
+            msg.includes('503') ||
+            msg.includes('unavailable') ||
+            msg.includes('fetch failed') ||
+            msg.includes('econnreset');
+          if (!isTransient) throw firstErr;
+          if (requestDeadlineMs - Date.now() < 2000) throw firstErr;
+          await new Promise((r) => setTimeout(r, 350));
+          return await callGeminiWithTimeout(model, 14000, promptText, systemInstruction, schema);
+        }
+      };
+
+      const callWithSingleRetry = async (
+        promptText: string,
+        systemInstruction: string,
+        schema: Record<string, unknown>,
+      ) => {
+        const useFallbackFirst = Date.now() < primaryQuotaBlockedUntil;
+        const firstModel = useFallbackFirst ? FALLBACK_MODEL : PRIMARY_MODEL;
+
+        try {
+          return await callModelWithRetry(firstModel, promptText, systemInstruction, schema);
+        } catch (err: unknown) {
+          if (!useFallbackFirst && isQuotaOrRateLimitError(err)) {
+            primaryQuotaBlockedUntil = Date.now() + parseRetryDelayMs(err);
+            console.warn(
+              `[/api/analyze] ${PRIMARY_MODEL} quota exhausted; falling back to ${FALLBACK_MODEL}.`,
+            );
+            return await callModelWithRetry(FALLBACK_MODEL, promptText, systemInstruction, schema);
+          }
+          throw err;
+        }
+      };
+
+      const generateParsedJsonWithRetry = async (
+        promptText: string,
+        systemInstruction: string,
+        schema: Record<string, unknown>,
+      ): Promise<Record<string, unknown> | null> => {
+        const firstResp = await callWithSingleRetry(promptText, systemInstruction, schema);
+        const firstParsed = tryParseModelJson(firstResp.text ?? '');
+        if (firstParsed) return firstParsed;
+
+        console.warn('[/api/analyze] Model returned empty/invalid JSON; retrying once.');
+        if (requestDeadlineMs - Date.now() < 2000) return null;
+
+        const retryResp = await callWithSingleRetry(promptText, systemInstruction, schema);
+        return tryParseModelJson(retryResp.text ?? '');
+      };
+
+      if (mode === 'recompute_questions') {
+        const rawBriefState =
+          req.body?.briefState && typeof req.body.briefState === 'object'
+            ? (req.body.briefState as Partial<BriefState>)
+            : null;
+        if (!rawBriefState) {
+          res.status(400).json({
+            error: 'Current briefState is required to recompute questions.',
+            code: 'MISSING_BRIEF_STATE',
+          });
+          return;
+        }
+
+        const fieldKeys: BriefFieldKey[] = [
+          'project',
+          'deliverables',
+          'scope',
+          'requirements',
+          'deadline',
+          'budget',
+          'materialsSuppliedBy',
+          'revisionsAndApproval',
+          'definitionOfDone',
+        ];
+        const normalizedState = {} as BriefState;
+        for (const key of fieldKeys) {
+          const entry = rawBriefState[key];
+          normalizedState[key] = {
+            value:
+              typeof entry?.value === 'string' && entry.value.trim()
+                ? entry.value.trim()
+                : 'To be confirmed',
+            status: sanitizeStatus(String(entry?.status ?? 'missing')),
+            source: entry?.source === 'user-entered' ? 'user-entered' : 'client-quote',
+            quote: typeof entry?.quote === 'string' ? entry.quote : undefined,
+          };
+        }
+
+        const cacheKey = JSON.stringify({
+          mode: 'recompute_questions',
+          requestText,
+          replyText,
+          normalizedState,
+        });
+        const cached = getCachedResponse<{ questions: unknown[] }>(cacheKey);
+        if (cached) {
+          res.json(cached);
+          return;
+        }
+
+        const recomputePrompt = `Recompute ONLY the client questions still needed based on the current brief state and original client message.
+
+ORIGINAL CLIENT REQUEST:
+"""
+${requestText}
+"""
+${
+  replyText
+    ? `\nCLIENT FOLLOW-UP REPLY:\n"""\n${replyText}\n"""\n`
+    : ''
+}
+CURRENT BRIEF STATE (treat status="clear" and source="user-entered" as confirmed facts; never ask again about clear fields unless raising a specific "needsCheck" conflict/issue):
+${JSON.stringify(normalizedState, null, 2)}`;
+
+        const parsedRecompute = await generateParsedJsonWithRetry(
+          recomputePrompt,
+          RECOMPUTE_QUESTIONS_SYSTEM_INSTRUCTION,
+          questionsRecomputeResponseSchema,
+        );
+
+        if (!parsedRecompute) {
+          console.warn(
+            '[/api/analyze] recompute_questions bad JSON after retry; returning safe fallback questions.',
+          );
+          const safeQuestions = buildSafeQuestionsForState(normalizedState);
+          res.json({ questions: safeQuestions });
+          return;
+        }
+
+        const rawRecomputedQuestions = Array.isArray(parsedRecompute.questions)
+          ? parsedRecompute.questions
+          : [];
+
+        const mappedQuestions = rawRecomputedQuestions
+          .map((entry, idx) => {
+            const obj = entry as Record<string, unknown>;
+            const prioNum = Number(obj.priority);
+            const priority: 1 | 2 | 3 =
+              prioNum === 1 ? 1 : prioNum === 2 ? 2 : 3;
+            const targetField = sanitizeBriefFieldKey(
+              typeof obj.targetField === 'string' ? obj.targetField : null,
+            );
+            const needsCheck = Boolean(obj.needsCheck);
+            const checkReason =
+              needsCheck && typeof obj.checkReason === 'string' && obj.checkReason.trim()
+                ? obj.checkReason.trim()
+                : undefined;
+
+            return {
+              id: `q-recomputed-${idx + 1}`,
+              priority: needsCheck ? (1 as const) : priority,
+              question: String(obj.question ?? '').trim(),
+              resolvesField: String(obj.resolvesField ?? 'General').trim() || 'General',
+              targetField,
+              included: true,
+              isProjectTypeSpecific: Boolean(obj.isProjectTypeSpecific),
+              needsCheck,
+              checkReason,
+            };
+          })
+          .filter((q) => {
+            if (!q.question) return false;
+            if (!q.needsCheck && q.targetField) {
+              const field = normalizedState[q.targetField];
+              if (
+                field.status === 'clear' &&
+                (field.source === 'user-entered' ||
+                  !field.value.toLowerCase().includes('to be confirmed'))
+              ) {
+                return false;
+              }
+            }
+            return true;
+          })
+          .sort((a, b) => a.priority - b.priority);
+
+        const payload = { questions: mappedQuestions };
+        setCachedResponse(cacheKey, payload);
+        res.json(payload);
+        return;
+      }
+
+      const analyzeCacheKey = JSON.stringify({
+        mode: 'analyze',
+        requestText,
+        replyText,
+        previousVersion,
+      });
+      const cachedAnalysis = getCachedResponse<AnalysisResult>(analyzeCacheKey);
+      if (cachedAnalysis) {
+        res.json(cachedAnalysis);
         return;
       }
 
@@ -350,41 +851,22 @@ ${requestText}
 """
 ${contradictionHints.length > 0 ? `\nPotential contradiction hints to check carefully: ${contradictionHints.join('; ')}` : ''}`;
 
-      const timeoutMs = 30000;
-      const aiPromise = ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: userPrompt,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTION,
-          responseMimeType: 'application/json',
-          responseSchema: analysisResponseSchema,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
+      const parsed = await generateParsedJsonWithRetry(
+        userPrompt,
+        SYSTEM_INSTRUCTION,
+        analysisResponseSchema,
+      );
 
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), timeoutMs);
-      });
-
-      const response = await Promise.race([aiPromise, timeoutPromise]);
-      const rawJson = (response.text ?? '').trim();
-
-      if (!rawJson) {
-        res.status(502).json({
-          error: 'The model returned an empty response. Please retry or try the offline Demo.',
-          code: 'EMPTY_AI_RESPONSE',
-        });
-        return;
-      }
-
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(rawJson) as Record<string, unknown>;
-      } catch {
-        res.status(502).json({
-          error: 'Received an unexpected response format. Please retry.',
-          code: 'INVALID_JSON',
-        });
+      if (!parsed) {
+        console.warn(
+          '[/api/analyze] analyze bad JSON after retry; returning safe fallback result.',
+        );
+        const safeFallback = buildSafeAnalysisFallback(
+          requestText,
+          replyText,
+          previousVersion,
+        );
+        res.json(safeFallback);
         return;
       }
 
@@ -493,10 +975,13 @@ ${contradictionHints.length > 0 ? `\nPotential contradiction hints to check care
         replyText,
       );
 
+      setCachedResponse(analyzeCacheKey, verifiedResult);
       res.json(verifiedResult);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
+      const message = error instanceof Error ? error.message : String(error || 'Unknown error');
+      const readableMessage = formatReadableApiError(message);
       if (message === 'REQUEST_TIMEOUT') {
+        console.warn('[/api/analyze] timeout:', readableMessage);
         res.status(504).json({
           error:
             'The review took too long to respond. Please retry or launch the offline Demo.',
@@ -511,13 +996,15 @@ ${contradictionHints.length > 0 ? `\nPotential contradiction hints to check care
         lowerMsg.includes('resource_exhausted') ||
         lowerMsg.includes('quota')
       ) {
+        console.warn('[/api/analyze] rate limit:', readableMessage);
         res.status(429).json({
-          error:
-            'Rate limit reached right now. Please wait a moment and retry, or try the offline Demo.',
+          error: `Daily free-tier Gemini quota reached (${readableMessage}). You can select a billing-enabled API key in Settings > Secrets to increase your quota, retry later, or try the offline bakery example.`,
           code: 'RATE_LIMITED',
         });
         return;
       }
+
+      console.error('[/api/analyze] error:', error);
 
       if (
         lowerMsg.includes('api_key') ||
@@ -525,16 +1012,30 @@ ${contradictionHints.length > 0 ? `\nPotential contradiction hints to check care
         lowerMsg.includes('403')
       ) {
         res.status(403).json({
-          error:
-            'Gemini API key permission issue. Check your Settings > Secrets configuration or use the offline Demo.',
+          error: `Gemini API key permission issue (${message}). Check your Settings > Secrets configuration or use the offline Demo.`,
           code: 'API_KEY_ERROR',
         });
         return;
       }
 
+      if (lowerMsg.includes('not_found') || lowerMsg.includes('404')) {
+        res.status(404).json({
+          error: `Gemini model or endpoint not found (${message}).`,
+          code: 'MODEL_NOT_FOUND',
+        });
+        return;
+      }
+
+      if (lowerMsg.includes('invalid_argument') || lowerMsg.includes('400')) {
+        res.status(400).json({
+          error: `Invalid request to Gemini API (${message}).`,
+          code: 'BAD_REQUEST',
+        });
+        return;
+      }
+
       res.status(500).json({
-        error:
-          'Could not complete the review right now. Please retry or explore the offline Demo.',
+        error: `Review service error: ${message}`,
         code: 'SERVER_ERROR',
       });
     }

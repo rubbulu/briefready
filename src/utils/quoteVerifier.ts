@@ -93,8 +93,8 @@ export function findVerifiedQuoteInText(
   quote: string,
   sourceText: string,
 ): QuoteMatch {
-  const cleanQuote = quote?.trim() ?? '';
-  if (!cleanQuote || !sourceText) {
+  const cleanQuote = typeof quote === 'string' ? quote.trim() : '';
+  if (!cleanQuote || typeof sourceText !== 'string' || !sourceText) {
     return { found: false, start: -1, end: -1, matchedText: '' };
   }
 
@@ -123,6 +123,7 @@ export function findVerifiedQuoteInText(
 }
 
 function inferUniversalKey(pointText: string): UniversalFieldKey | null {
+  if (typeof pointText !== 'string' || !pointText) return null;
   const lower = pointText.toLowerCase();
   if (lower.includes('website for') || lower.includes('logo for') || lower.includes('party for') || lower.includes('deliverable') || lower.includes('project')) {
     return 'deliverable';
@@ -157,7 +158,9 @@ function buildChecklistFromItems(
 ): ChecklistItem[] {
   const existingByText = new Map<string, ChecklistItem>();
   for (const c of existingChecklist ?? []) {
-    existingByText.set(c.text.toLowerCase(), c);
+    if (c && typeof c.text === 'string' && c.text.trim()) {
+      existingByText.set(c.text.toLowerCase(), c);
+    }
   }
 
   const result: ChecklistItem[] = [];
@@ -215,7 +218,29 @@ export function verifyAnalysisResult(
   let attemptedCount = 0;
   let downgradedCount = 0;
 
-  const verifiedItems: ReviewItem[] = raw.items.map((item) => {
+  const safeItems = Array.isArray(raw?.items) ? raw.items : [];
+  const safeOriginal = typeof originalText === 'string' ? originalText : '';
+  const safeReply = typeof replyText === 'string' ? replyText : '';
+
+  const verifiedItems: ReviewItem[] = safeItems.map((rawItem, idx) => {
+    const item: ReviewItem = {
+      id: typeof rawItem?.id === 'string' && rawItem.id ? rawItem.id : `item-${idx + 1}`,
+      point: typeof rawItem?.point === 'string' ? rawItem.point : 'Unspecified point',
+      universalKey: rawItem?.universalKey ?? null,
+      status:
+        rawItem?.status === 'clear' || rawItem?.status === 'unclear'
+          ? rawItem.status
+          : 'missing',
+      quote: typeof rawItem?.quote === 'string' ? rawItem.quote : '',
+      secondaryQuote:
+        typeof rawItem?.secondaryQuote === 'string' ? rawItem.secondaryQuote : undefined,
+      why: typeof rawItem?.why === 'string' ? rawItem.why : '',
+      question: typeof rawItem?.question === 'string' ? rawItem.question : undefined,
+      questionPriority: rawItem?.questionPriority,
+      actionLabel:
+        typeof rawItem?.actionLabel === 'string' ? rawItem.actionLabel : undefined,
+      isContradiction: Boolean(rawItem?.isContradiction),
+    };
     const universalKey = item.universalKey ?? inferUniversalKey(item.point);
 
     if (item.status === 'missing') {
@@ -229,10 +254,10 @@ export function verifyAnalysisResult(
     }
 
     attemptedCount += 1;
-    const primaryInReply = replyText
-      ? findVerifiedQuoteInText(item.quote, replyText)
+    const primaryInReply = safeReply
+      ? findVerifiedQuoteInText(item.quote, safeReply)
       : { found: false, start: -1, end: -1, matchedText: '' };
-    const primaryInOriginal = findVerifiedQuoteInText(item.quote, originalText);
+    const primaryInOriginal = findVerifiedQuoteInText(item.quote, safeOriginal);
 
     const primaryMatch = primaryInReply.found ? primaryInReply : primaryInOriginal;
     const primarySource: 'original' | 'reply' | undefined = primaryInReply.found
@@ -250,10 +275,10 @@ export function verifyAnalysisResult(
     let secondarySource: 'original' | 'reply' | undefined;
 
     if (item.secondaryQuote && item.secondaryQuote.trim()) {
-      const secReply = replyText
-        ? findVerifiedQuoteInText(item.secondaryQuote, replyText)
+      const secReply = safeReply
+        ? findVerifiedQuoteInText(item.secondaryQuote, safeReply)
         : { found: false, start: -1, end: -1, matchedText: '' };
-      const secOrig = findVerifiedQuoteInText(item.secondaryQuote, originalText);
+      const secOrig = findVerifiedQuoteInText(item.secondaryQuote, safeOriginal);
       const secMatch = secReply.found ? secReply : secOrig;
       if (!secMatch.found || countQuoteWords(secMatch.matchedText) < MIN_QUOTE_WORDS) {
         secondaryOk = false;
@@ -302,43 +327,49 @@ export function verifyAnalysisResult(
     }
   }
 
+  const safeBrief = (raw?.brief && typeof raw.brief === 'object'
+    ? raw.brief
+    : {}) as Partial<BriefFields>;
+  const safeString = (val: unknown) =>
+    typeof val === 'string' && val.trim() ? val.trim() : TO_BE_CONFIRMED;
+
   const sanitizedBrief: BriefFields = {
-    project: clearKeys.has('deliverable')
-      ? raw.brief.project?.trim() || TO_BE_CONFIRMED
-      : TO_BE_CONFIRMED,
+    project: clearKeys.has('deliverable') ? safeString(safeBrief.project) : TO_BE_CONFIRMED,
     deliverables: clearKeys.has('deliverable')
-      ? raw.brief.deliverables?.trim() || TO_BE_CONFIRMED
+      ? safeString(safeBrief.deliverables)
       : TO_BE_CONFIRMED,
-    scope: clearKeys.has('scope')
-      ? raw.brief.scope?.trim() || TO_BE_CONFIRMED
-      : TO_BE_CONFIRMED,
+    scope: clearKeys.has('scope') ? safeString(safeBrief.scope) : TO_BE_CONFIRMED,
     requirements: clearKeys.has('requirements')
-      ? raw.brief.requirements?.trim() || TO_BE_CONFIRMED
+      ? safeString(safeBrief.requirements)
       : TO_BE_CONFIRMED,
-    deadline: clearKeys.has('deadline')
-      ? raw.brief.deadline?.trim() || TO_BE_CONFIRMED
-      : TO_BE_CONFIRMED,
-    budget: clearKeys.has('budget')
-      ? raw.brief.budget?.trim() || TO_BE_CONFIRMED
-      : TO_BE_CONFIRMED,
+    deadline: clearKeys.has('deadline') ? safeString(safeBrief.deadline) : TO_BE_CONFIRMED,
+    budget: clearKeys.has('budget') ? safeString(safeBrief.budget) : TO_BE_CONFIRMED,
     materialsSuppliedBy: clearKeys.has('materials')
-      ? raw.brief.materialsSuppliedBy?.trim() || TO_BE_CONFIRMED
+      ? safeString(safeBrief.materialsSuppliedBy)
       : TO_BE_CONFIRMED,
     revisionsAndApproval: clearKeys.has('revisions')
-      ? raw.brief.revisionsAndApproval?.trim() || TO_BE_CONFIRMED
+      ? safeString(safeBrief.revisionsAndApproval)
       : TO_BE_CONFIRMED,
     definitionOfDone: clearKeys.has('definitionOfDone')
-      ? raw.brief.definitionOfDone?.trim() || TO_BE_CONFIRMED
+      ? safeString(safeBrief.definitionOfDone)
       : TO_BE_CONFIRMED,
   };
 
-  const checklist = buildChecklistFromItems(verifiedItems, raw.checklist);
+  const checklist = buildChecklistFromItems(
+    verifiedItems,
+    Array.isArray(raw?.checklist) ? raw.checklist : undefined,
+  );
+
+  const safeQuestions = Array.isArray(raw?.questions)
+    ? raw.questions.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+    : [];
 
   return {
-    ...raw,
+    ...(raw && typeof raw === 'object' ? raw : {}),
     items: verifiedItems,
     brief: sanitizedBrief,
     checklist,
+    questions: safeQuestions,
     verification: {
       verifiedCount,
       attemptedCount,
@@ -357,12 +388,12 @@ export function buildHighlightedSegments(
   items: ReviewItem[],
   targetSource: 'original' | 'reply',
 ): TextSegment[] {
-  if (!sourceText) return [];
+  if (typeof sourceText !== 'string' || !sourceText || !Array.isArray(items)) return [];
 
   const spans: HighlightSpan[] = [];
 
   for (const item of items) {
-    if (item.status === 'missing') continue;
+    if (!item || item.status === 'missing') continue;
 
     if (item.quote && item.quoteSource === targetSource) {
       const match = findVerifiedQuoteInText(item.quote, sourceText);
@@ -428,6 +459,7 @@ export function buildHighlightedSegments(
 }
 
 export function detectCommonContradictions(text: string): string[] {
+  if (typeof text !== 'string' || !text) return [];
   const lower = text.toLowerCase();
   const warnings: string[] = [];
 

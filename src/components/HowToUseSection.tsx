@@ -1,63 +1,77 @@
+import { motion, useReducedMotion } from 'motion/react';
+
 export function HowToUseSection() {
+  const prefersReducedMotion = useReducedMotion();
+
+  const cards = [
+    {
+      num: '01. Quote-verified markup',
+      title: 'Facts backed by exact client words',
+      body: 'BriefReady checks every sentence and verifies each Clear or Unclear point word-for-word against the original message. Unverified quotes automatically drop to Missing.',
+    },
+    {
+      num: '02. Printed brief with open blanks',
+      title: 'Keep open gaps visibly unassumed',
+      body: 'Missing slots stay outlined in dashed red and unconfirmed fields stay underlined until you type an answer or your client replies.',
+    },
+    {
+      num: '03. Questions & v1 → v2 comparison',
+      title: 'Close gaps before work begins',
+      body: 'Copy prioritised questions for WhatsApp or email. Paste your client’s reply to generate Version 2 and see old wording struck through beside confirmed terms.',
+    },
+  ];
+
   return (
-    <section
+    <motion.section
+      id="how-it-works"
       aria-labelledby="how-to-use-heading"
-      className="mt-8 pt-8 border-t border-[#E4DFD4]"
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 'some' }}
+      transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      className="pt-16 border-t border-[var(--ink)]"
     >
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 mb-5">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 mb-8">
         <div>
           <h2
             id="how-to-use-heading"
-            className="font-serif text-xl font-semibold text-[#0F1B2D]"
+            className="font-serif text-3xl sm:text-4xl text-[var(--ink)]"
           >
-            How to use BriefReady
+            How BriefReady works
           </h2>
-          <p className="text-sm text-[#4A5568] mt-1">
-            Built around one rule: never present an assumption as a client fact.
+          <p className="text-sm text-[var(--ink-muted)] mt-1">
+            Built around one rule: never turn an assumption into a project fact.
           </p>
         </div>
-        <span className="text-xs text-[#4A5568]">
-          Nothing is saved · Works for websites, logos, events, video, and translation
+        <span className="text-xs text-[var(--ink-muted)]">
+          No accounts · Nothing stored · Websites, design, events, video &amp; translation
         </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white border border-[#E4DFD4] rounded-xl p-4 sm:p-5">
-          <div className="font-mono text-xs font-semibold text-[#1D4ED8] mb-1.5">
-            01. Understand the request
-          </div>
-          <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">
-            Whole points, verified quotes
-          </h3>
-          <p className="text-xs sm:text-sm text-[#4A5568] leading-relaxed mt-1.5">
-            Paste any client message and click <strong>Review request</strong>. BriefReady groups complete points into Clear, Unclear, and Missing—and verifies every 3+ word quote against the original text.
-          </p>
-        </div>
-
-        <div className="bg-white border border-[#E4DFD4] rounded-xl p-4 sm:p-5">
-          <div className="font-mono text-xs font-semibold text-[#1D4ED8] mb-1.5">
-            02. Checklist &amp; Brief
-          </div>
-          <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">
-            Separate facts from open decisions
-          </h3>
-          <p className="text-xs sm:text-sm text-[#4A5568] leading-relaxed mt-1.5">
-            Must-have tasks reflect only Clear points. Unclear and Missing items stay marked “To be confirmed” until your client answers.
-          </p>
-        </div>
-
-        <div className="bg-white border border-[#E4DFD4] rounded-xl p-4 sm:p-5">
-          <div className="font-mono text-xs font-semibold text-[#1D4ED8] mb-1.5">
-            03. Questions &amp; Reply Update
-          </div>
-          <h3 className="font-serif text-base font-semibold text-[#0F1B2D]">
-            Close gaps before work begins
-          </h3>
-          <p className="text-xs sm:text-sm text-[#4A5568] leading-relaxed mt-1.5">
-            Select the questions to send as a polite client message. When they reply, paste their answer at the bottom to create Version 2.
-          </p>
-        </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        {cards.map((card, idx) => (
+          <motion.div
+            key={card.num}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={{
+              duration: 0.3,
+              delay: prefersReducedMotion ? 0 : idx * 0.06,
+              ease: [0.16, 1, 0.3, 1],
+            }}
+            className="neo-card p-6"
+          >
+            <div className="text-xs font-semibold text-[var(--accent-text)] mb-2">
+              {card.num}
+            </div>
+            <h3 className="font-serif text-2xl text-[var(--ink)]">{card.title}</h3>
+            <p className="text-sm text-[var(--ink-muted)] leading-relaxed mt-2">
+              {card.body}
+            </p>
+          </motion.div>
+        ))}
       </div>
-    </section>
+    </motion.section>
   );
 }

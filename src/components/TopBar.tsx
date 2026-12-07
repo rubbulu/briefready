@@ -1,49 +1,107 @@
-import { Eye, Play } from 'lucide-react';
+import { Check, Eye, PenLine } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import type { WorkspaceStep } from '../types/brief.ts';
 
 interface TopBarProps {
-  onStartDemo: () => void;
+  activeStep: WorkspaceStep;
+  onSelectStep: (step: WorkspaceStep) => void;
+  hasResult: boolean;
   onOpenPreview: () => void;
-  isDemoActive: boolean;
 }
 
+const TOP_STEPS: { id: WorkspaceStep; number: number; label: string }[] = [
+  { id: 'paste', number: 1, label: 'Paste' },
+  { id: 'review', number: 2, label: 'Review' },
+  { id: 'brief', number: 3, label: 'Brief' },
+  { id: 'questions', number: 4, label: 'Questions' },
+];
+
 export function TopBar({
-  onStartDemo,
+  activeStep,
+  onSelectStep,
+  hasResult,
   onOpenPreview,
-  isDemoActive,
 }: TopBarProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const activeIdx = TOP_STEPS.findIndex((s) => s.id === activeStep);
+
   return (
-    <header className="border-b border-[#E4DFD4] bg-[#FBF9F5]/95 backdrop-blur-sm sticky top-0 z-30">
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
-          <a
-            href="#top"
-            className="font-serif text-xl sm:text-2xl font-semibold tracking-tight text-[#0F1B2D] whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8] rounded"
-          >
-            BriefReady
-          </a>
-          <span className="text-sm text-[#4A5568] whitespace-nowrap">
-            Clear briefs. No guessing.
-          </span>
-        </div>
+    <header className="sticky top-0 z-40 bg-[var(--bg-paper)] border-b border-[var(--ink)] text-[var(--ink)]">
+      <div className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
+        {/* Zone 1: Brand wordmark */}
+        <a
+          href="#top"
+          className="inline-flex items-center gap-2 font-serif text-2xl sm:text-[26px] text-[var(--ink)] whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
+        >
+          <PenLine className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />
+          <span>BriefReady</span>
+        </a>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onStartDemo}
-            disabled={isDemoActive}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-sm font-semibold text-[#0F1B2D] bg-[#F4F0E8] border border-[#D8D1C5] rounded-lg hover:bg-[#EAE3D5] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]"
-          >
-            <Play className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
-            <span>Demo</span>
-          </button>
+        {/* Zone 2: Single 4-step workspace stepper (high-contrast, non-faded) */}
+        <nav
+          aria-label="Workspace steps"
+          className="hidden md:flex items-center gap-1 bg-[var(--bg-card)] border border-[var(--ink)] rounded-[6px] p-1"
+        >
+          {TOP_STEPS.map((step, idx) => {
+            const isCurrent = activeStep === step.id;
+            const isDisabled = step.id !== 'paste' && !hasResult;
+            const isCompleted = hasResult && idx < activeIdx;
 
+            return (
+              <button
+                key={step.id}
+                type="button"
+                onClick={() => onSelectStep(step.id)}
+                disabled={isDisabled}
+                title={isDisabled ? 'Scan a client message first' : undefined}
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`relative px-3.5 py-1.5 min-h-[36px] rounded-[4px] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  isCurrent
+                    ? 'text-[var(--ink-on-accent)]'
+                    : isDisabled
+                      ? 'text-[var(--ink-muted)] cursor-not-allowed'
+                      : 'text-[var(--ink)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                {isCurrent && (
+                  <motion.span
+                    layoutId="topbar-step-pill"
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { type: 'spring', stiffness: 360, damping: 30 }
+                    }
+                    className="absolute inset-0 bg-[var(--accent)] rounded-[4px]"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-[1] inline-flex items-center gap-1.5">
+                  <span className="tabular-nums">
+                    {isCompleted ? (
+                      <Check
+                        className="w-3.5 h-3.5 text-[var(--status-clear)]"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      `${step.number}.`
+                    )}
+                  </span>
+                  <span>{step.label}</span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Single walkthrough action */}
+        <div className="flex items-center shrink-0">
           <button
             type="button"
             onClick={onOpenPreview}
-            className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] text-sm font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F1B2D]"
+            className="neo-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
           >
-            <Eye className="w-4 h-4" aria-hidden="true" />
-            <span>Preview</span>
+            <Eye className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+            <span>Walkthrough</span>
           </button>
         </div>
       </div>

@@ -1,3 +1,5 @@
+export type WorkspaceStep = 'paste' | 'review' | 'brief' | 'questions';
+
 export type ReviewStatus = 'clear' | 'unclear' | 'missing';
 
 export type ProjectType =
@@ -48,6 +50,19 @@ export interface BriefFields {
   definitionOfDone: string;
 }
 
+export type BriefFieldKey = keyof BriefFields;
+
+export type BriefFieldSource = 'client-quote' | 'user-entered';
+
+export interface BriefFieldState {
+  value: string;
+  status: ReviewStatus;
+  source: BriefFieldSource;
+  quote?: string;
+}
+
+export type BriefState = Record<BriefFieldKey, BriefFieldState>;
+
 export type ChecklistGroup = 'must_have' | 'needs_confirmation' | 'still_to_decide';
 
 export interface ChecklistItem {
@@ -56,6 +71,7 @@ export interface ChecklistItem {
   text: string;
   checked: boolean;
   sourceQuote?: string;
+  source?: BriefFieldSource;
 }
 
 export interface QuestionItem {
@@ -63,8 +79,11 @@ export interface QuestionItem {
   priority: 1 | 2 | 3;
   question: string;
   resolvesField: string;
+  targetField?: BriefFieldKey | null;
   included: boolean;
   isProjectTypeSpecific?: boolean;
+  needsCheck?: boolean;
+  checkReason?: string;
 }
 
 export interface ChangeLogItem {
