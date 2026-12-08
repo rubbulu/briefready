@@ -31,10 +31,10 @@ export function TopBar({
         {/* Zone 1: Brand wordmark */}
         <a
           href="#top"
-          className="inline-flex items-center gap-2 font-serif text-2xl sm:text-[26px] text-[var(--ink)] whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
+          className="inline-flex items-center gap-2 sm:gap-2.5 font-['Playfair_Display',Georgia,serif] font-extrabold text-[26px] sm:text-[32px] leading-none tracking-[0.02em] text-[var(--ink)] whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
         >
-          <PenLine className="w-5 h-5 text-[var(--accent)]" aria-hidden="true" />
-          <span>BriefReady</span>
+          <PenLine className="w-5 h-5 sm:w-6 sm:h-6 text-[var(--accent)]" aria-hidden="true" />
+          <span>Onpoint</span>
         </a>
 
         {/* Zone 2: Single 4-step workspace stepper (high-contrast, non-faded) */}

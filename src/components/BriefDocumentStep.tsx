@@ -139,7 +139,7 @@ function BriefReadyStamp() {
           <span className="text-[9px] font-bold tracking-[0.14em] uppercase text-[#B42B16]">
             Confirmed
           </span>
-          <span className="font-serif text-lg sm:text-xl leading-none font-bold text-[#D93A22] my-0.5">
+          <span className="font-serif font-normal text-lg sm:text-xl leading-none text-[#D93A22] my-0.5">
             BRIEF
             <br />
             READY
@@ -512,7 +512,7 @@ export function BriefDocumentStep({
             </div>
             <h2
               id="brief-doc-heading"
-              className="font-serif text-3xl sm:text-5xl text-[var(--ink)] leading-tight"
+              className="font-serif font-normal text-[34px] sm:text-[clamp(34px,5vw,60px)] leading-[1.1] tracking-[-0.01em] text-[#1A1A1A] break-words"
             >
               {briefState.project.status !== 'clear' ||
               projectTitle.trim().toLowerCase() === 'to be confirmed'

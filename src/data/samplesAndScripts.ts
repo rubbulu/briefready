@@ -428,7 +428,7 @@ export const DEMO_STEPS: DemoStepInfo[] = [
   },
   {
     step: 2,
-    caption: 'Step 2 of 6: BriefReady highlights full phrases from the client’s message.',
+    caption: 'Step 2 of 6: Onpoint highlights full phrases from the client’s message.',
   },
   {
     step: 3,
@@ -464,14 +464,14 @@ export const PREVIEW_STEPS: PreviewStepInfo[] = [
   },
   {
     step: 2,
-    actorLabel: 'Builder uses BriefReady',
-    title: 'You paste the message into BriefReady',
+    actorLabel: 'Builder uses Onpoint',
+    title: 'You paste the message into Onpoint',
     description: 'No rewriting needed—paste the raw client note straight from chat or email.',
   },
   {
     step: 3,
     actorLabel: 'Interface updates',
-    title: 'BriefReady separates Clear, Unclear, and Missing (4 of 8)',
+    title: 'Onpoint separates Clear, Unclear, and Missing (4 of 8)',
     description: 'Whole points cite Meera’s exact words. Unresolved items stay "To be confirmed".',
   },
   {
@@ -489,7 +489,7 @@ export const PREVIEW_STEPS: PreviewStepInfo[] = [
   {
     step: 6,
     actorLabel: 'Interface updates',
-    title: 'BriefReady updates to Version 2 (7 of 8)',
+    title: 'Onpoint updates to Version 2 (7 of 8)',
     description: 'Answered points move to Clear with new verified quotes. Hosting & domain remain "To be confirmed".',
   },
   {

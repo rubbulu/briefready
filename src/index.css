@@ -54,6 +54,8 @@
 
   h1, h2, h3, .font-editorial {
     font-family: var(--font-serif);
+    font-weight: 400;
+    font-synthesis-weight: none;
     letter-spacing: -0.025em;
   }
 

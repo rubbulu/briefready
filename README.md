@@ -1,6 +1,6 @@
-# BriefReady — Clear briefs. No guessing.
+# Onpoint — Clear briefs. No guessing.
 
-BriefReady turns messy client emails and chat messages into structured, quote-verified project briefs, grouped checklists, and ready-to-send client questions—using whole, self-explanatory points rather than sentence fragments.
+Onpoint turns messy client emails and chat messages into structured, quote-verified project briefs, grouped checklists, and ready-to-send client questions—using whole, self-explanatory points rather than sentence fragments.
 
 ## Architecture Overview
 

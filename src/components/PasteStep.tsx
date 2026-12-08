@@ -400,15 +400,25 @@ export function PasteStep({
   };
 
   return (
-    <section aria-labelledby="paste-step-heading" className="space-y-12 sm:space-y-14">
+    <section aria-labelledby="paste-step-heading" className="space-y-8">
       {/* Cinematic First-Screen Headline */}
-      <div className="max-w-4xl space-y-5 pt-2 sm:pt-4">
+      <div className="w-full pt-2 md:pt-14">
+        <div className="mb-[20px]">
+          <div className="inline-flex items-center gap-2.5 font-['Playfair_Display',Georgia,serif] font-extrabold text-[32px] sm:text-[44px] leading-[1.1] tracking-[0.02em] text-[var(--ink)]">
+            <PenLine className="w-6 h-6 sm:w-7 sm:h-7 text-[var(--accent)] shrink-0" aria-hidden="true" />
+            <span>Onpoint</span>
+          </div>
+          <p className="mt-1 font-sans font-normal text-[13px] text-[#7A7A7A]">
+            Onpoint: briefs that never guess.
+          </p>
+        </div>
+
         <motion.h1
           id="paste-step-heading"
           initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="font-serif text-[clamp(56px,9vw,120px)] leading-[0.9] tracking-[-0.035em] text-[#1A1A1A] [text-wrap:balance]"
+          className="mb-[14px] text-left max-w-[18ch] font-serif font-normal text-[34px] sm:text-[clamp(34px,5vw,60px)] leading-[1.1] tracking-[-0.01em] text-[#1A1A1A] [text-wrap:balance]"
         >
           Paste the mess.
         </motion.h1>
@@ -417,7 +427,7 @@ export function PasteStep({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-          className="text-lg sm:text-2xl text-[var(--ink-muted)] leading-snug max-w-2xl"
+          className="font-sans font-normal text-[17px] md:text-[18px] leading-[1.5] text-[#5B5B5B] max-w-[52ch]"
         >
           We&apos;ll mark up what&apos;s clear, what&apos;s vague, and what&apos;s missing.
         </motion.p>

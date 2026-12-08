@@ -30,7 +30,7 @@ export function ProofStrip({
 
   return (
     <section
-      aria-label="BriefReady accuracy proof"
+      aria-label="Onpoint accuracy proof"
       className="bg-[var(--bg-card)] border-y border-[var(--ink)]"
     >
       <div className="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-8">

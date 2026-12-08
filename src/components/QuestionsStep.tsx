@@ -115,10 +115,10 @@ export function QuestionsStep({
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-[var(--ink)]/20">
-          <div>
+          <div className="min-w-0">
             <h2
               id="questions-step-heading"
-              className="font-serif text-3xl sm:text-4xl text-[var(--ink)]"
+              className="font-serif font-normal text-[34px] sm:text-[clamp(34px,5vw,60px)] leading-[1.1] tracking-[-0.01em] text-[#1A1A1A]"
             >
               Questions for the client
             </h2>
@@ -290,7 +290,7 @@ export function QuestionsStep({
                               <div className="flex-1 min-w-0 space-y-2">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-serif text-lg leading-none font-bold text-[var(--ink)] tabular-nums">
+                                    <span className="font-serif font-normal text-lg leading-none text-[var(--ink)] tabular-nums">
                                       {cardNum}.
                                     </span>
                                     <span className={`inline-flex items-center gap-1 font-semibold ${labelClass}`}>

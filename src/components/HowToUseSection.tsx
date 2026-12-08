@@ -7,7 +7,7 @@ export function HowToUseSection() {
     {
       num: '01. Quote-verified markup',
       title: 'Facts backed by exact client words',
-      body: 'BriefReady checks every sentence and verifies each Clear or Unclear point word-for-word against the original message. Unverified quotes automatically drop to Missing.',
+      body: 'Onpoint checks every sentence and verifies each Clear or Unclear point word-for-word against the original message. Unverified quotes automatically drop to Missing.',
     },
     {
       num: '02. Printed brief with open blanks',
@@ -37,7 +37,7 @@ export function HowToUseSection() {
             id="how-to-use-heading"
             className="font-serif text-3xl sm:text-4xl text-[var(--ink)]"
           >
-            How BriefReady works
+            How Onpoint works
           </h2>
           <p className="text-sm text-[var(--ink-muted)] mt-1">
             Built around one rule: never turn an assumption into a project fact.

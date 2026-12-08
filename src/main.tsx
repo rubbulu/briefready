@@ -5,7 +5,7 @@ import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary
-    fallbackTitle="BriefReady ran into an unexpected display error"
+    fallbackTitle="Onpoint ran into an unexpected display error"
     fallbackDescription="Your draft in this tab was preserved. Click Retry to reload the view."
     onReset={() => window.location.reload()}
   >

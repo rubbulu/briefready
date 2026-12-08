@@ -2649,7 +2649,7 @@ const analysisResponseSchema = {
   ],
 };
 
-const SYSTEM_INSTRUCTION = `You are BriefReady, an editorial project-scoping analyst.
+const SYSTEM_INSTRUCTION = `You are Onpoint, an editorial project-scoping analyst.
 Never split a sentence into fragments. Each point must be a complete, self-explanatory requirement. Never invent details the client did not write.
 
 Rules you MUST follow strictly:
@@ -2735,7 +2735,7 @@ const questionsRecomputeResponseSchema = {
   required: ['questions'],
 };
 
-const RECOMPUTE_QUESTIONS_SYSTEM_INSTRUCTION = `You are BriefReady, an editorial project-scoping analyst.
+const RECOMPUTE_QUESTIONS_SYSTEM_INSTRUCTION = `You are Onpoint, an editorial project-scoping analyst.
 Your job is to recompute ONLY the client questions still needed, given the ORIGINAL CLIENT REQUEST and the CURRENT BRIEF STATE (which includes values entered or edited by the user).
 
 Rules you MUST follow strictly:
@@ -4584,7 +4584,7 @@ ${contradictionHints.length > 0 ? `\nPotential contradiction hints to check care
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`BriefReady server listening on http://localhost:${PORT}`);
+    console.log(`Onpoint server listening on http://localhost:${PORT}`);
   });
 }
 

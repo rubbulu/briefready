@@ -520,10 +520,10 @@ export function ReviewStep({
 
           <div className="hidden sm:block h-10 w-[1px] bg-[var(--ink)]/25" aria-hidden="true" />
 
-          <div>
+          <div className="min-w-0">
             <h2
               id="review-step-heading"
-              className="font-serif text-2xl sm:text-3xl text-[var(--ink)]"
+              className="font-serif font-normal text-[34px] sm:text-[clamp(34px,5vw,60px)] leading-[1.1] tracking-[-0.01em] text-[#1A1A1A]"
             >
               Message markup
             </h2>
@@ -891,7 +891,7 @@ export function ReviewStep({
         </div>
       </div>
 
-      {/* What BriefReady did NOT assume */}
+      {/* What Onpoint did NOT assume */}
       {showLists && (
         <motion.section
           aria-labelledby="not-assumed-heading"
@@ -908,7 +908,7 @@ export function ReviewStep({
                 id="not-assumed-heading"
                 className="font-serif text-2xl sm:text-3xl text-[var(--ink)]"
               >
-                What BriefReady did NOT assume
+                What Onpoint did NOT assume
               </h3>
             </div>
             <span className="text-xs font-semibold text-[var(--accent-text)] tabular-nums">
@@ -917,7 +917,7 @@ export function ReviewStep({
           </div>
 
           <p className="text-sm text-[var(--ink-muted)]">
-            BriefReady refuses to invent missing scope, budget, or ownership details. Every item below stays visibly unconfirmed until answered.
+            Onpoint refuses to invent missing scope, budget, or ownership details. Every item below stays visibly unconfirmed until answered.
           </p>
 
           {missingItems.length === 0 ? (

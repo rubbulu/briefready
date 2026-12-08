@@ -92,7 +92,6 @@ function formatChecklistForCopy(checklist: ChecklistItem[], version: number): st
 function formatBriefForCopy(brief: BriefFields, version: number): string {
   return [
     `PROJECT BRIEF (Version ${version})`,
-    `Generated with BriefReady — Clear briefs. No guessing.`,
     '',
     `Project: ${brief.project}`,
     `Deliverables: ${brief.deliverables}`,
@@ -103,6 +102,8 @@ function formatBriefForCopy(brief: BriefFields, version: number): string {
     `Materials supplied by: ${brief.materialsSuppliedBy}`,
     `Revisions and approval: ${brief.revisionsAndApproval}`,
     `Definition of done: ${brief.definitionOfDone}`,
+    '',
+    `Prepared with Onpoint`,
   ].join('\n');
 }
 
@@ -1696,7 +1697,7 @@ export default function App() {
 
       <footer className="border-t border-[var(--ink)] bg-[var(--bg-card)] py-6 px-4 sm:px-6 lg:px-8 mb-16 md:mb-0">
         <div className="max-w-[1100px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-          <span>BriefReady — Red-pen clarity for client messages.</span>
+          <span>Onpoint — Red-pen clarity for client messages.</span>
           <div className="flex flex-wrap items-center gap-3">
             {lastAnsweredModel && (
               <span className="font-mono text-[11px] text-[var(--ink-muted)]">

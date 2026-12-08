@@ -80,7 +80,7 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
               id="preview-modal-title"
               className="font-serif text-xl sm:text-2xl text-[var(--ink)] truncate"
             >
-              How BriefReady is used in real life
+              How Onpoint is used in real life
             </h2>
           </div>
 
@@ -161,7 +161,7 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
             <div className="neo-card p-4 border-dashed border-[var(--status-missing)]">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--status-missing-text)]">
                 <ShieldAlert className="w-4 h-4 text-[var(--status-missing)]" aria-hidden="true" />
-                <span>Missing items BriefReady did NOT assume (Version {activeVersion})</span>
+                <span>Missing items Onpoint did NOT assume (Version {activeVersion})</span>
               </div>
               <ul className="mt-2.5 grid sm:grid-cols-2 gap-2 text-xs text-[var(--ink)]">
                 {missingItems.map((item) => (
@@ -245,15 +245,15 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
               </div>
             </section>
 
-            {/* Right: BriefReady Workspace Snapshot */}
+            {/* Right: Onpoint Workspace Snapshot */}
             <section
-              aria-label="BriefReady live interface state"
+              aria-label="Onpoint live interface state"
               className="lg:col-span-7 neo-card p-5 space-y-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--ink)]/20">
                 <div>
                   <h3 className="font-serif text-2xl text-[var(--ink)]">
-                    BriefReady Markup
+                    Onpoint Markup
                   </h3>
                   <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                     {step === 1 && 'Waiting for the builder to paste Meera’s message...'}
@@ -305,7 +305,7 @@ export function PreviewModal({ isOpen, onClose }: PreviewModalProps) {
 
               {step === 1 && (
                 <div className="rounded-[6px] border border-dashed border-[var(--ink)]/45 bg-[var(--bg-paper)] p-8 text-center text-sm text-[var(--ink-muted)]">
-                  Meera just sent her request in chat. Click <strong>Next</strong> to paste it into BriefReady.
+                  Meera just sent her request in chat. Click <strong>Next</strong> to paste it into Onpoint.
                 </div>
               )}
 
