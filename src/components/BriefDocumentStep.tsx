@@ -22,12 +22,20 @@ import type {
   ProjectType,
 } from '../types/brief.ts';
 import { getBriefFieldCounts } from '../utils/briefState.ts';
+import {
+  BRIEF_FIELD_PLACEHOLDERS,
+  validateBriefFieldValue,
+} from '../utils/briefFieldValidation.ts';
 
 interface BriefDocumentStepProps {
   result: AnalysisResult;
   briefState: BriefState;
   checklist: ChecklistItem[];
-  onChangeBriefField: (key: BriefFieldKey, val: string) => void;
+  onChangeBriefField: (
+    key: BriefFieldKey,
+    val: string,
+    options?: { forceKeepAnyway?: boolean },
+  ) => void;
   onToggleChecklistItem: (id: string) => void;
   onChangeChecklistText: (id: string, text: string) => void;
   onCopyBrief: () => void;
@@ -156,18 +164,23 @@ function InlineBriefField({
   label: string;
   fieldState: BriefFieldState;
   multiline?: boolean;
-  onChange: (val: string) => void;
+  onChange: (val: string, options?: { forceKeepAnyway?: boolean }) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const initialValueOnOpenRef = useRef('');
+  const [gibberishMessage, setGibberishMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const value = fieldState.value;
+  const isUserNeedsCheck =
+    fieldState.status === 'unclear' &&
+    fieldState.source === 'user-entered' &&
+    Boolean(fieldState.needsCheck);
   const isTbc =
-    fieldState.status !== 'clear' ||
-    value.trim().toLowerCase() === 'to be confirmed' ||
-    !value.trim();
+    !isUserNeedsCheck &&
+    (fieldState.status !== 'clear' ||
+      value.trim().toLowerCase() === 'to be confirmed' ||
+      !value.trim());
 
   useEffect(() => {
     if (editing && inputRef.current) {
@@ -177,22 +190,54 @@ function InlineBriefField({
 
   const startEditing = () => {
     const startVal = isTbc ? '' : value;
-    initialValueOnOpenRef.current = startVal;
     setDraft(startVal);
+    setGibberishMessage(null);
     setEditing(true);
   };
 
-  const handleDraftChange = (nextVal: string) => {
-    setDraft(nextVal);
-    onChange(nextVal);
+  const handleConfirm = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setGibberishMessage(null);
+      setEditing(false);
+      onChange('');
+      return;
+    }
+
+    const validation = validateBriefFieldValue(fieldKey, trimmed);
+    if (validation.outcome === 'gibberish') {
+      setGibberishMessage(
+        validation.inlineMessage ??
+          `That doesn't look like a clear answer. Try something like: ${validation.example}.`,
+      );
+      return;
+    }
+
+    setGibberishMessage(null);
+    setEditing(false);
+    onChange(trimmed);
   };
 
-  const finishEditing = () => {
+  const handleCancel = () => {
+    setGibberishMessage(null);
     setEditing(false);
-    if (!draft.trim() && initialValueOnOpenRef.current.trim()) {
-      onChange('');
+  };
+
+  const handleEditAfterGibberish = () => {
+    setGibberishMessage(null);
+    inputRef.current?.focus();
+  };
+
+  const handleKeepAnyway = () => {
+    const trimmed = draft.trim();
+    setGibberishMessage(null);
+    setEditing(false);
+    if (trimmed) {
+      onChange(trimmed, { forceKeepAnyway: true });
     }
   };
+
+  const placeholderText = BRIEF_FIELD_PLACEHOLDERS[fieldKey] || 'Type confirmed detail...';
 
   return (
     <div className="py-4 border-b border-[var(--ink)]/20 last:border-b-0 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-5 items-start">
@@ -205,41 +250,95 @@ function InlineBriefField({
         </label>
       </div>
 
-      <div className="sm:col-span-8">
+      <div className="sm:col-span-8 space-y-2">
         {editing ? (
-          multiline ? (
-            <textarea
-              ref={inputRef as React.RefObject<HTMLTextAreaElement>}
-              id={`brief-doc-${fieldKey}`}
-              rows={2}
-              value={draft}
-              placeholder="Type confirmed detail..."
-              onChange={(e) => handleDraftChange(e.target.value)}
-              onBlur={finishEditing}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  finishEditing();
-                }
-              }}
-              className="w-full rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3.5 py-2 text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[var(--accent)] resize-y"
-            />
-          ) : (
-            <input
-              ref={inputRef as React.RefObject<HTMLInputElement>}
-              id={`brief-doc-${fieldKey}`}
-              type="text"
-              value={draft}
-              placeholder="Type confirmed detail..."
-              onChange={(e) => handleDraftChange(e.target.value)}
-              onBlur={finishEditing}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                  finishEditing();
-                }
-              }}
-              className="w-full rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3.5 py-2 text-sm sm:text-[15px] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-            />
-          )
+          <>
+            {multiline ? (
+              <textarea
+                ref={inputRef as React.RefObject<HTMLTextAreaElement>}
+                id={`brief-doc-${fieldKey}`}
+                rows={2}
+                value={draft}
+                placeholder={placeholderText}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (gibberishMessage) setGibberishMessage(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    handleCancel();
+                  }
+                }}
+                className="w-full rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3.5 py-2 text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed focus:outline-none focus:ring-2 focus:ring-[var(--accent)] resize-y"
+              />
+            ) : (
+              <input
+                ref={inputRef as React.RefObject<HTMLInputElement>}
+                id={`brief-doc-${fieldKey}`}
+                type="text"
+                value={draft}
+                placeholder={placeholderText}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (gibberishMessage) setGibberishMessage(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleConfirm();
+                  } else if (e.key === 'Escape') {
+                    handleCancel();
+                  }
+                }}
+                className="w-full rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3.5 py-2 text-sm sm:text-[15px] text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+              />
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleConfirm}
+                className="neo-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Confirm</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="neo-btn-secondary inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <span>Cancel</span>
+              </button>
+            </div>
+
+            {gibberishMessage && (
+              <div
+                role="alert"
+                className="rounded-[4px] border border-[var(--status-unclear)] bg-[var(--bg-paper)] px-3 py-2.5 text-xs text-[var(--ink)] space-y-2"
+              >
+                <p className="font-medium text-[var(--status-unclear-text)]">
+                  {gibberishMessage}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleEditAfterGibberish}
+                    className="neo-btn-secondary inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleKeepAnyway}
+                    className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-[4px] border border-[var(--status-unclear)] bg-[var(--bg-card)] text-[var(--status-unclear-text)] hover:bg-[var(--bg-subtle)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    Keep anyway
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         ) : isTbc ? (
           <button
             id={`brief-doc-${fieldKey}`}
@@ -253,6 +352,36 @@ function InlineBriefField({
               <span>To be confirmed</span>
             </span>
             <span className="text-xs text-[var(--ink-muted)]">Click to fill</span>
+          </button>
+        ) : isUserNeedsCheck ? (
+          <button
+            id={`brief-doc-${fieldKey}`}
+            type="button"
+            onClick={startEditing}
+            aria-label={`Edit ${label}: ${value} (Needs a check)`}
+            className="group w-full text-left rounded-[4px] px-3 py-2 border border-dashed border-[var(--status-unclear)] bg-[var(--bg-paper)] hover:bg-[var(--bg-subtle)] transition-colors flex items-start justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          >
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed">
+                {value}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                <span className="inline-flex items-center gap-1 font-semibold text-[var(--status-unclear-text)]">
+                  <HelpCircle className="w-3 h-3 text-[var(--status-unclear)] shrink-0" aria-hidden="true" />
+                  <span>Needs a check</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
+                  <PencilLine className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {fieldState.userUnchecked ? 'Entered by you (unchecked)' : 'Entered by you'}
+                  </span>
+                </span>
+              </div>
+            </div>
+            <Edit3
+              className="w-3.5 h-3.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 mt-1 shrink-0 transition-opacity"
+              aria-hidden="true"
+            />
           </button>
         ) : (
           <button
@@ -307,19 +436,31 @@ export function BriefDocumentStep({
   const prefersReducedMotion = useReducedMotion();
   const [isShaking, setIsShaking] = useState(false);
   const wasConfirmedRef = useRef(false);
+  const shakeTimeoutRef = useRef<number | null>(null);
 
   const { confirmedCount, clientVerifiedCount, userEnteredCount } =
     getBriefFieldCounts(briefState);
   const allBriefFieldsConfirmed = BRIEF_FIELD_DEFS.every(
-    ({ key }) => briefState[key].status === 'clear',
+    ({ key }) => briefState[key]?.status === 'clear',
   );
 
   const triggerStampImpact = useCallback(() => {
     if (!prefersReducedMotion) {
       setIsShaking(true);
-      window.setTimeout(() => setIsShaking(false), 380);
+      if (shakeTimeoutRef.current) {
+        window.clearTimeout(shakeTimeoutRef.current);
+      }
+      shakeTimeoutRef.current = window.setTimeout(() => setIsShaking(false), 380);
     }
   }, [prefersReducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimeoutRef.current) {
+        window.clearTimeout(shakeTimeoutRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (allBriefFieldsConfirmed && !wasConfirmedRef.current) {
@@ -363,7 +504,7 @@ export function BriefDocumentStep({
               <span aria-hidden="true">·</span>
               <span>Version {result.version}</span>
               <span aria-hidden="true">·</span>
-              <span>{PROJECT_TYPE_LABELS[result.projectType]}</span>
+              <span>{PROJECT_TYPE_LABELS[result.projectType] ?? PROJECT_TYPE_LABELS.other}</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">
                 {confirmedCount} of 8 fields confirmed · {clientVerifiedCount} verified in the client&apos;s words · {userEnteredCount} entered by you
@@ -420,7 +561,7 @@ export function BriefDocumentStep({
               label={label}
               fieldState={briefState[key]}
               multiline={multiline}
-              onChange={(val) => onChangeBriefField(key, val)}
+              onChange={(val, opts) => onChangeBriefField(key, val, opts)}
             />
           ))}
         </div>

@@ -14,6 +14,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AnalysisResult,
+  BriefFieldState,
   BriefState,
   ProjectType,
   ReviewItem,
@@ -24,6 +25,10 @@ import {
   getBriefFieldCounts,
   UNIVERSAL_KEY_TO_BRIEF_FIELD,
 } from '../utils/briefState.ts';
+import {
+  BRIEF_FIELD_PLACEHOLDERS,
+  validateBriefFieldValue,
+} from '../utils/briefFieldValidation.ts';
 import { buildHighlightedSegments } from '../utils/quoteVerifier.ts';
 import { AnimatedCounter } from './AnimatedCounter.tsx';
 
@@ -39,6 +44,7 @@ interface ReviewStepProps {
     itemId: string,
     universalKey: UniversalFieldKey | null | undefined,
     value: string,
+    options?: { forceKeepAnyway?: boolean },
   ) => void;
   onEditMessage: () => void;
   onContinueToBrief: () => void;
@@ -188,18 +194,81 @@ const FINDING_ITEM_VARIANTS = {
 function MissingBlankSlot({
   item,
   value,
+  fieldState,
   onChange,
 }: {
   item: ReviewItem;
   value: string;
-  onChange: (val: string) => void;
+  fieldState?: BriefFieldState;
+  onChange: (val: string, options?: { forceKeepAnyway?: boolean }) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [gibberishMessage, setGibberishMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const briefFieldKey = item.universalKey
+    ? UNIVERSAL_KEY_TO_BRIEF_FIELD[item.universalKey]
+    : undefined;
+  const placeholderText = briefFieldKey
+    ? BRIEF_FIELD_PLACEHOLDERS[briefFieldKey]
+    : `Type ${item.point.toLowerCase()}...`;
+
+  const isNeedsCheck =
+    fieldState?.status === 'unclear' &&
+    fieldState?.source === 'user-entered' &&
+    Boolean(fieldState?.needsCheck);
+  const isClearUser =
+    fieldState?.status === 'clear' && fieldState?.source === 'user-entered';
 
   useEffect(() => {
     if (editing) inputRef.current?.focus();
   }, [editing]);
+
+  const startEditing = () => {
+    setDraft(value);
+    setGibberishMessage(null);
+    setEditing(true);
+  };
+
+  const handleConfirm = () => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setGibberishMessage(null);
+      setEditing(false);
+      onChange('');
+      return;
+    }
+
+    if (briefFieldKey) {
+      const validation = validateBriefFieldValue(briefFieldKey, trimmed);
+      if (validation.outcome === 'gibberish') {
+        setGibberishMessage(
+          validation.inlineMessage ??
+            `That doesn't look like a clear answer. Try something like: ${validation.example}.`,
+        );
+        return;
+      }
+    }
+
+    setGibberishMessage(null);
+    setEditing(false);
+    onChange(trimmed);
+  };
+
+  const handleCancel = () => {
+    setGibberishMessage(null);
+    setEditing(false);
+  };
+
+  const handleKeepAnyway = () => {
+    const trimmed = draft.trim();
+    setGibberishMessage(null);
+    setEditing(false);
+    if (trimmed) {
+      onChange(trimmed, { forceKeepAnyway: true });
+    }
+  };
 
   return (
     <div className="rounded-[6px] border border-dashed border-[var(--status-missing)] bg-[var(--bg-card)] p-4 space-y-2.5">
@@ -224,41 +293,107 @@ function MissingBlankSlot({
       <p className="text-xs text-[var(--ink-muted)] leading-relaxed">{item.why}</p>
 
       {/* Dashed vermilion fill-in blank */}
-      <div>
+      <div className="space-y-2">
         {editing ? (
-          <input
-            ref={inputRef}
-            type="text"
-            value={value}
-            aria-label={`Fill in missing detail for ${item.point}`}
-            placeholder={`Type ${item.point.toLowerCase()}...`}
-            onChange={(e) => onChange(e.target.value)}
-            onBlur={() => setEditing(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === 'Escape') {
-                setEditing(false);
-              }
-            }}
-            className="w-full rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3 py-2 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-          />
+          <>
+            <input
+              ref={inputRef}
+              type="text"
+              value={draft}
+              aria-label={`Fill in missing detail for ${item.point}`}
+              placeholder={placeholderText}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                if (gibberishMessage) setGibberishMessage(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleConfirm();
+                } else if (e.key === 'Escape') {
+                  handleCancel();
+                }
+              }}
+              className="w-full rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3 py-2 text-sm text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleConfirm}
+                className="neo-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <Check className="w-3 h-3" aria-hidden="true" />
+                <span>Confirm</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="neo-btn-secondary inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+              >
+                <span>Cancel</span>
+              </button>
+            </div>
+            {gibberishMessage && (
+              <div
+                role="alert"
+                className="rounded-[4px] border border-[var(--status-unclear)] bg-[var(--bg-paper)] px-3 py-2 text-xs text-[var(--ink)] space-y-2"
+              >
+                <p className="font-medium text-[var(--status-unclear-text)]">
+                  {gibberishMessage}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGibberishMessage(null);
+                      inputRef.current?.focus();
+                    }}
+                    className="neo-btn-secondary inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleKeepAnyway}
+                    className="inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-[4px] border border-[var(--status-unclear)] bg-[var(--bg-card)] text-[var(--status-unclear-text)] hover:bg-[var(--bg-subtle)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                  >
+                    Keep anyway
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <button
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={startEditing}
             className={`w-full text-left rounded-[4px] border border-dashed px-3 py-2 min-h-[38px] text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-              value.trim()
-                ? 'border-[var(--status-clear)] bg-[var(--bg-paper)] text-[var(--status-clear)] font-semibold'
-                : 'border-[var(--status-missing)] bg-[var(--bg-paper)] text-[var(--status-missing-text)] hover:bg-[var(--bg-subtle)]'
+              isNeedsCheck
+                ? 'border-[var(--status-unclear)] bg-[var(--bg-paper)] text-[var(--ink)]'
+                : isClearUser || value.trim()
+                  ? 'border-[var(--status-clear)] bg-[var(--bg-paper)] text-[var(--status-clear)] font-semibold'
+                  : 'border-[var(--status-missing)] bg-[var(--bg-paper)] text-[var(--status-missing-text)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
             <span className="truncate">
               {value.trim() ? value : 'Click to fill in this blank...'}
             </span>
             <span className="inline-flex items-center gap-1.5 shrink-0">
-              {value.trim() && (
-                <span className="text-[11px] font-medium text-[var(--ink-muted)]">
-                  Entered by you
-                </span>
+              {isNeedsCheck ? (
+                <>
+                  <span className="text-[11px] font-semibold text-[var(--status-unclear-text)]">
+                    Needs a check
+                  </span>
+                  <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+                    {fieldState?.userUnchecked ? 'Entered by you (unchecked)' : 'Entered by you'}
+                  </span>
+                </>
+              ) : (
+                value.trim() && (
+                  <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+                    Entered by you
+                  </span>
+                )
               )}
               <PencilLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </span>
@@ -292,6 +427,14 @@ export function ReviewStep({
   const resultCardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   quoteRefs.current = {};
+
+  useEffect(() => {
+    return () => {
+      if (glowTimeoutRef.current) {
+        window.clearTimeout(glowTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const items: ReviewItem[] = result.items;
   const clearItems = items.filter((i) => i.status === 'clear');
@@ -353,7 +496,11 @@ export function ReviewStep({
     [onSelectItem, prefersReducedMotion],
   );
 
-  const { verifiedCount, attemptedCount, downgradedCount } = result.verification;
+  const { verifiedCount, attemptedCount, downgradedCount } = result.verification ?? {
+    verifiedCount: 0,
+    attemptedCount: 0,
+    downgradedCount: 0,
+  };
   const { confirmedCount, clientVerifiedCount, userEnteredCount } =
     getBriefFieldCounts(briefState);
 
@@ -381,7 +528,7 @@ export function ReviewStep({
               Message markup
             </h2>
             <p className="text-xs sm:text-sm text-[var(--ink-muted)] tabular-nums">
-              Version {result.version} · {PROJECT_TYPE_LABELS[result.projectType]} ·{' '}
+              Version {result.version} · {PROJECT_TYPE_LABELS[result.projectType] ?? PROJECT_TYPE_LABELS.other} ·{' '}
               <span className="text-[var(--status-clear)] font-semibold">
                 <AnimatedCounter value={clearItems.length} /> clear
               </span>
@@ -397,16 +544,25 @@ export function ReviewStep({
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--status-clear)] bg-[var(--bg-paper)] px-4 py-2 text-xs sm:text-sm font-medium text-[var(--ink)] tabular-nums">
-          <ShieldCheck className="w-4 h-4 text-[var(--status-clear)] shrink-0" aria-hidden="true" />
-          <span>
-            <strong>{verifiedCount}</strong> of <strong>{attemptedCount}</strong> quotes verified in the original
-          </span>
-          {downgradedCount > 0 && (
-            <span className="text-[var(--status-unclear-text)] font-semibold">
-              ({downgradedCount} unverified)
-            </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {result.mode === 'basic' && (
+            <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--status-unclear)] bg-[var(--bg-paper)] px-3 py-2 text-xs font-semibold text-[var(--status-unclear-text)]">
+              <AlertTriangle className="w-3.5 h-3.5 text-[var(--status-unclear)] shrink-0" aria-hidden="true" />
+              <span>Basic scan, AI quota used up</span>
+            </div>
           )}
+
+          <div className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--status-clear)] bg-[var(--bg-paper)] px-4 py-2 text-xs sm:text-sm font-medium text-[var(--ink)] tabular-nums">
+            <ShieldCheck className="w-4 h-4 text-[var(--status-clear)] shrink-0" aria-hidden="true" />
+            <span>
+              <strong>{verifiedCount}</strong> of <strong>{attemptedCount}</strong> quotes verified in the original
+            </span>
+            {downgradedCount > 0 && (
+              <span className="text-[var(--status-unclear-text)] font-semibold">
+                ({downgradedCount} unverified)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -700,11 +856,14 @@ export function ReviewStep({
                       const mappedBriefKey = item.universalKey
                         ? UNIVERSAL_KEY_TO_BRIEF_FIELD[item.universalKey]
                         : undefined;
+                      const mappedFieldState = mappedBriefKey
+                        ? briefState[mappedBriefKey]
+                        : undefined;
                       const briefFieldValue =
-                        mappedBriefKey &&
-                        briefState[mappedBriefKey].source === 'user-entered' &&
-                        briefState[mappedBriefKey].status === 'clear'
-                          ? briefState[mappedBriefKey].value
+                        mappedFieldState?.source === 'user-entered' &&
+                        (mappedFieldState.status === 'clear' ||
+                          Boolean(mappedFieldState.needsCheck))
+                          ? mappedFieldState.value
                           : undefined;
                       const slotValue = briefFieldValue ?? missingAnswers[item.id] ?? '';
 
@@ -716,8 +875,9 @@ export function ReviewStep({
                           <MissingBlankSlot
                             item={item}
                             value={slotValue}
-                            onChange={(val) =>
-                              onChangeMissingAnswer(item.id, item.universalKey, val)
+                            fieldState={mappedFieldState}
+                            onChange={(val, opts) =>
+                              onChangeMissingAnswer(item.id, item.universalKey, val, opts)
                             }
                           />
                         </motion.li>

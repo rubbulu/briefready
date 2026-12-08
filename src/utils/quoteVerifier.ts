@@ -4,6 +4,7 @@ import type {
   ChecklistGroup,
   ChecklistItem,
   HighlightSpan,
+  QuestionItem,
   ReviewItem,
   TextSegment,
   UniversalFieldKey,
@@ -360,12 +361,22 @@ export function verifyAnalysisResult(
     Array.isArray(raw?.checklist) ? raw.checklist : undefined,
   );
 
-  const safeQuestions = Array.isArray(raw?.questions)
-    ? raw.questions.filter((q): q is string => typeof q === 'string' && q.trim().length > 0)
+  const safeQuestions: QuestionItem[] = Array.isArray(raw?.questions)
+    ? raw.questions.filter(
+        (q): q is QuestionItem =>
+          Boolean(q) &&
+          typeof q === 'object' &&
+          typeof q.question === 'string' &&
+          q.question.trim().length > 0,
+      )
     : [];
 
   return {
     ...(raw && typeof raw === 'object' ? raw : {}),
+    version: typeof raw?.version === 'number' ? raw.version : 1,
+    projectType: raw?.projectType ?? 'other',
+    vagueWordsFound: Array.isArray(raw?.vagueWordsFound) ? raw.vagueWordsFound : [],
+    contradictionsFound: Boolean(raw?.contradictionsFound),
     items: verifiedItems,
     brief: sanitizedBrief,
     checklist,

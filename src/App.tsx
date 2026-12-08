@@ -25,6 +25,7 @@ import type {
   BriefState,
   ChecklistItem,
   QuestionItem,
+  ReviewItem,
   SamplePreset,
   UniversalFieldKey,
   WorkspaceStep,
@@ -36,7 +37,11 @@ import {
   syncQuestionsWithBriefState,
   UNIVERSAL_KEY_TO_BRIEF_FIELD,
 } from './utils/briefState.ts';
-import { verifyAnalysisResult } from './utils/quoteVerifier.ts';
+import { validateBriefFieldValue } from './utils/briefFieldValidation.ts';
+import {
+  findVerifiedQuoteInText,
+  verifyAnalysisResult,
+} from './utils/quoteVerifier.ts';
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -139,7 +144,14 @@ function formatQuestionsForEmail(
 }
 
 const DRAFT_STORAGE_KEY = 'briefready_draft_v1';
-const REQUEST_TIMEOUT_MS = 30000;
+const REQUEST_TIMEOUT_MS = 70000;
+
+function createQueueId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `q-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
 
 interface PersistedDraft {
   requestText: string;
@@ -156,6 +168,109 @@ interface PersistedDraft {
 
 const VALID_STEPS: WorkspaceStep[] = ['paste', 'review', 'brief', 'questions'];
 
+const BRIEF_KEYS: BriefFieldKey[] = [
+  'project',
+  'deliverables',
+  'scope',
+  'requirements',
+  'deadline',
+  'budget',
+  'materialsSuppliedBy',
+  'revisionsAndApproval',
+  'definitionOfDone',
+];
+
+function sanitizePersistedResult(raw: unknown): AnalysisResult | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Partial<AnalysisResult>;
+  if (!Array.isArray(obj.items) || !obj.brief || typeof obj.brief !== 'object') {
+    return null;
+  }
+
+  const rawBrief = obj.brief as Partial<BriefFields>;
+  const brief: BriefFields = {
+    project: typeof rawBrief.project === 'string' && rawBrief.project ? rawBrief.project : 'To be confirmed',
+    deliverables: typeof rawBrief.deliverables === 'string' && rawBrief.deliverables ? rawBrief.deliverables : 'To be confirmed',
+    scope: typeof rawBrief.scope === 'string' && rawBrief.scope ? rawBrief.scope : 'To be confirmed',
+    requirements: typeof rawBrief.requirements === 'string' && rawBrief.requirements ? rawBrief.requirements : 'To be confirmed',
+    deadline: typeof rawBrief.deadline === 'string' && rawBrief.deadline ? rawBrief.deadline : 'To be confirmed',
+    budget: typeof rawBrief.budget === 'string' && rawBrief.budget ? rawBrief.budget : 'To be confirmed',
+    materialsSuppliedBy: typeof rawBrief.materialsSuppliedBy === 'string' && rawBrief.materialsSuppliedBy ? rawBrief.materialsSuppliedBy : 'To be confirmed',
+    revisionsAndApproval: typeof rawBrief.revisionsAndApproval === 'string' && rawBrief.revisionsAndApproval ? rawBrief.revisionsAndApproval : 'To be confirmed',
+    definitionOfDone: typeof rawBrief.definitionOfDone === 'string' && rawBrief.definitionOfDone ? rawBrief.definitionOfDone : 'To be confirmed',
+  };
+
+  const verification =
+    obj.verification && typeof obj.verification === 'object'
+      ? {
+          verifiedCount: Number(obj.verification.verifiedCount) || 0,
+          attemptedCount: Number(obj.verification.attemptedCount) || 0,
+          downgradedCount: Number(obj.verification.downgradedCount) || 0,
+        }
+      : { verifiedCount: 0, attemptedCount: 0, downgradedCount: 0 };
+
+  return {
+    version: typeof obj.version === 'number' && Number.isFinite(obj.version) ? obj.version : 1,
+    projectType:
+      obj.projectType === 'web' ||
+      obj.projectType === 'design' ||
+      obj.projectType === 'event' ||
+      obj.projectType === 'video' ||
+      obj.projectType === 'translation'
+        ? obj.projectType
+        : 'other',
+    languageNote: typeof obj.languageNote === 'string' ? obj.languageNote : undefined,
+    items: obj.items.filter((it): it is AnalysisResult['items'][number] => Boolean(it && typeof it === 'object')),
+    brief,
+    checklist: Array.isArray(obj.checklist) ? obj.checklist : [],
+    questions: Array.isArray(obj.questions)
+      ? obj.questions.filter(
+          (q): q is QuestionItem =>
+            Boolean(q && typeof q === 'object' && typeof q.question === 'string'),
+        )
+      : [],
+    whatChanged: Array.isArray(obj.whatChanged) ? obj.whatChanged : undefined,
+    verification,
+    confirmedUniversalCount:
+      typeof obj.confirmedUniversalCount === 'number' && Number.isFinite(obj.confirmedUniversalCount)
+        ? obj.confirmedUniversalCount
+        : 0,
+    vagueWordsFound: Array.isArray(obj.vagueWordsFound) ? obj.vagueWordsFound : [],
+    contradictionsFound: Boolean(obj.contradictionsFound),
+    nonAssumptions: Array.isArray(obj.nonAssumptions) ? obj.nonAssumptions : undefined,
+    answeredByModel: typeof obj.answeredByModel === 'string' ? obj.answeredByModel : undefined,
+    mode: obj.mode === 'basic' ? 'basic' : obj.mode === 'ai' ? 'ai' : undefined,
+  };
+}
+
+function normalizePersistedBriefState(
+  raw: unknown,
+  fallbackResult: AnalysisResult | null,
+): BriefState | null {
+  if (!fallbackResult) return null;
+  const fallback = buildInitialBriefState(fallbackResult);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return fallback;
+  }
+  const obj = raw as Partial<BriefState>;
+  const normalized = {} as BriefState;
+  for (const key of BRIEF_KEYS) {
+    const entry = obj[key];
+    if (entry && typeof entry === 'object' && typeof entry.value === 'string') {
+      normalized[key] = {
+        value: entry.value || 'To be confirmed',
+        status:
+          entry.status === 'clear' || entry.status === 'unclear' ? entry.status : 'missing',
+        source: entry.source === 'user-entered' ? 'user-entered' : 'client-quote',
+        quote: typeof entry.quote === 'string' ? entry.quote : undefined,
+      };
+    } else {
+      normalized[key] = fallback[key];
+    }
+  }
+  return normalized;
+}
+
 function loadPersistedDraft(): PersistedDraft | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -164,16 +279,12 @@ function loadPersistedDraft(): PersistedDraft | null {
     const parsed = JSON.parse(raw) as Partial<PersistedDraft>;
     if (!parsed || typeof parsed !== 'object') return null;
 
-    const resultV1 = parsed.resultV1 && typeof parsed.resultV1 === 'object' ? parsed.resultV1 : null;
-    const resultV2 = parsed.resultV2 && typeof parsed.resultV2 === 'object' ? parsed.resultV2 : null;
+    const resultV1 = sanitizePersistedResult(parsed.resultV1);
+    const resultV2 = sanitizePersistedResult(parsed.resultV2);
     const activeVersion: 1 | 2 = parsed.activeVersion === 2 && resultV2 ? 2 : 1;
     const displayed = activeVersion === 2 && resultV2 ? resultV2 : resultV1;
 
-    let briefState =
-      parsed.briefState && typeof parsed.briefState === 'object' ? parsed.briefState : null;
-    if (displayed && !briefState) {
-      briefState = buildInitialBriefState(displayed);
-    }
+    const briefState = normalizePersistedBriefState(parsed.briefState, displayed);
 
     let activeStep: WorkspaceStep = VALID_STEPS.includes(parsed.activeStep as WorkspaceStep)
       ? (parsed.activeStep as WorkspaceStep)
@@ -182,6 +293,20 @@ function loadPersistedDraft(): PersistedDraft | null {
       activeStep = 'paste';
     }
 
+    const editableChecklist = Array.isArray(parsed.editableChecklist)
+      ? parsed.editableChecklist.filter(
+          (c): c is ChecklistItem =>
+            Boolean(c && typeof c === 'object' && typeof c.id === 'string' && typeof c.text === 'string'),
+        )
+      : displayed?.checklist ?? [];
+
+    const editableQuestions = Array.isArray(parsed.editableQuestions)
+      ? parsed.editableQuestions.filter(
+          (q): q is QuestionItem =>
+            Boolean(q && typeof q === 'object' && typeof q.id === 'string' && typeof q.question === 'string'),
+        )
+      : displayed?.questions ?? [];
+
     return {
       requestText: typeof parsed.requestText === 'string' ? parsed.requestText : '',
       replyText: typeof parsed.replyText === 'string' ? parsed.replyText : '',
@@ -189,14 +314,10 @@ function loadPersistedDraft(): PersistedDraft | null {
       resultV2,
       activeVersion,
       briefState,
-      editableChecklist: Array.isArray(parsed.editableChecklist)
-        ? parsed.editableChecklist
-        : displayed?.checklist ?? [],
-      editableQuestions: Array.isArray(parsed.editableQuestions)
-        ? parsed.editableQuestions
-        : displayed?.questions ?? [],
+      editableChecklist,
+      editableQuestions,
       missingAnswers:
-        parsed.missingAnswers && typeof parsed.missingAnswers === 'object'
+        parsed.missingAnswers && typeof parsed.missingAnswers === 'object' && !Array.isArray(parsed.missingAnswers)
           ? parsed.missingAnswers
           : {},
       activeStep,
@@ -257,18 +378,26 @@ function toFriendlyApiError(params: {
   }
 
   if (err instanceof DOMException && err.name === 'AbortError') {
-    return 'The request timed out after 30 seconds. Please try again, or run the offline bakery demo.';
+    return 'The request timed out after 70 seconds. Please try again, or run the offline bakery demo.';
   }
   if (err instanceof Error && err.name === 'AbortError') {
-    return 'The request timed out after 30 seconds. Please try again, or run the offline bakery demo.';
+    return 'The request timed out after 70 seconds. Please try again, or run the offline bakery demo.';
   }
 
   if (status === 504 || code === 'TIMEOUT') {
-    return 'The review timed out after 30 seconds. Please try again, or run the offline bakery demo.';
+    return 'The review timed out after 70 seconds. Please try again, or run the offline bakery demo.';
+  }
+
+  if (code === 'QUOTA') {
+    return 'Free AI quota is used up for today. Try the bakery example (works offline) or come back after the reset.';
+  }
+
+  if ((code === 'IP_RATE_LIMIT' || code === 'BUSY' || code === 'QUEUE_TIMEOUT') && serverMessage) {
+    return serverMessage;
   }
 
   if (status === 429 || code === 'RATE_LIMITED') {
-    return 'Our AI review quota is temporarily full. Please wait a moment and try again, or run the offline bakery demo.';
+    return 'Free AI quota is used up for today. Try the bakery example (works offline) or come back after the reset.';
   }
 
   if (status === 503 || code === 'MISSING_API_KEY') {
@@ -278,6 +407,7 @@ function toFriendlyApiError(params: {
   if (
     status === 400 &&
     (code === 'EMPTY_INPUT' ||
+      code === 'EMPTY_REPLY' ||
       code === 'INPUT_TOO_LONG' ||
       code === 'REPLY_TOO_LONG' ||
       code === 'NON_TEXT_INPUT') &&
@@ -336,9 +466,16 @@ export default function App() {
   );
   const [isLoading, setIsLoading] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
+  const [isQueuedInLine, setIsQueuedInLine] = useState(false);
+  const [waitStage, setWaitStage] = useState<0 | 1 | 2>(0);
   const [scanPreviewResult, setScanPreviewResult] = useState<AnalysisResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [replyErrorMessage, setReplyErrorMessage] = useState<string | null>(null);
+  const [lastAnsweredModel, setLastAnsweredModel] = useState<string | null>(() => {
+    const ver = initialDraft?.activeVersion ?? 1;
+    const res = ver === 2 && initialDraft?.resultV2 ? initialDraft.resultV2 : initialDraft?.resultV1;
+    return res?.answeredByModel ?? null;
+  });
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
 
   const [copiedChecklist, setCopiedChecklist] = useState(false);
@@ -360,7 +497,9 @@ export default function App() {
   const scanTimeoutRef = useRef<number | null>(null);
   const recomputeDebounceRef = useRef<number | null>(null);
   const recomputeAbortRef = useRef<AbortController | null>(null);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
   const isAnalyzingRef = useRef(false);
+  const analyzeSeqRef = useRef(0);
   const recomputeSeqRef = useRef(0);
   const latestBriefStateRef = useRef<BriefState | null>(briefState);
   const latestRequestTextRef = useRef(requestText);
@@ -404,6 +543,35 @@ export default function App() {
     activeStep,
   ]);
 
+  const isWaitingForScan = isLoading || isScanning || isRecomputingQuestions;
+
+  useEffect(() => {
+    if (!isWaitingForScan) {
+      setWaitStage(0);
+      return;
+    }
+
+    setWaitStage(0);
+    const nextInLineTimer = window.setTimeout(() => {
+      setWaitStage((prev) => (prev < 1 ? 1 : prev));
+    }, 4000);
+    const almostThereTimer = window.setTimeout(() => {
+      setWaitStage(2);
+    }, 15000);
+
+    return () => {
+      window.clearTimeout(nextInLineTimer);
+      window.clearTimeout(almostThereTimer);
+    };
+  }, [isWaitingForScan]);
+
+  const waitingStatusMessage =
+    waitStage >= 2
+      ? 'Still working, almost there'
+      : isQueuedInLine || waitStage >= 1
+        ? "Scanning, you're next in line"
+        : 'Scanning...';
+
   useEffect(() => {
     return () => {
       if (recomputeDebounceRef.current) {
@@ -412,6 +580,9 @@ export default function App() {
       if (recomputeAbortRef.current) {
         recomputeAbortRef.current.abort();
       }
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+      }
       if (scanTimeoutRef.current) {
         window.clearTimeout(scanTimeoutRef.current);
       }
@@ -419,6 +590,19 @@ export default function App() {
         window.clearTimeout(copyTimeoutRef.current);
       }
     };
+  }, []);
+
+  const cancelInFlightAnalysis = useCallback(() => {
+    analyzeSeqRef.current += 1;
+    if (analyzeAbortRef.current) {
+      analyzeAbortRef.current.abort();
+      analyzeAbortRef.current = null;
+    }
+    isAnalyzingRef.current = false;
+    setIsLoading(false);
+    setIsScanning(false);
+    setIsQueuedInLine(false);
+    setScanPreviewResult(null);
   }, []);
 
   const resetRecomputeLifecycle = useCallback(() => {
@@ -432,6 +616,7 @@ export default function App() {
     }
     recomputeSeqRef.current += 1;
     setIsRecomputingQuestions(false);
+    setIsQueuedInLine(false);
     setQuestionsUpdatedAfterEdit(false);
     setQuestionsRecomputeError(null);
   }, []);
@@ -447,6 +632,7 @@ export default function App() {
       setMissingAnswers({});
       setReplyErrorMessage(null);
       setActiveItemId(null);
+      setLastAnsweredModel(res.answeredByModel ?? null);
     },
     [resetRecomputeLifecycle],
   );
@@ -490,10 +676,9 @@ export default function App() {
       window.clearTimeout(scanTimeoutRef.current);
       scanTimeoutRef.current = null;
     }
+    cancelInFlightAnalysis();
     resetRecomputeLifecycle();
     clearPersistedDraft();
-    setIsScanning(false);
-    setScanPreviewResult(null);
     setRequestText('');
     setReplyText('');
     setResultV1(null);
@@ -506,9 +691,10 @@ export default function App() {
     setMissingAnswers({});
     setErrorMessage(null);
     setReplyErrorMessage(null);
+    setLastAnsweredModel(null);
     setActiveItemId(null);
     setActiveStep('paste');
-  }, [resetRecomputeLifecycle]);
+  }, [cancelInFlightAnalysis, resetRecomputeLifecycle]);
 
   const handleSelectSample = useCallback(
     (sample: SamplePreset) => {
@@ -516,9 +702,8 @@ export default function App() {
         window.clearTimeout(scanTimeoutRef.current);
         scanTimeoutRef.current = null;
       }
+      cancelInFlightAnalysis();
       resetRecomputeLifecycle();
-      setIsScanning(false);
-      setScanPreviewResult(null);
       if (demoActive) {
         setDemoActive(false);
         setDemoPlaying(false);
@@ -537,15 +722,17 @@ export default function App() {
       setMissingAnswers({});
       setErrorMessage(null);
       setReplyErrorMessage(null);
+      setLastAnsweredModel(null);
       setActiveStep('paste');
     },
-    [demoActive, resetRecomputeLifecycle],
+    [cancelInFlightAnalysis, demoActive, resetRecomputeLifecycle],
   );
 
   const handleTryBakeryExample = useCallback(() => {
     if (scanTimeoutRef.current) {
       window.clearTimeout(scanTimeoutRef.current);
     }
+    cancelInFlightAnalysis();
     setDemoActive(false);
     setDemoPlaying(false);
     setDemoCompleted(false);
@@ -554,6 +741,7 @@ export default function App() {
     setReplyText('');
     setErrorMessage(null);
     setReplyErrorMessage(null);
+    setLastAnsweredModel(null);
     setActiveStep('paste');
     setScanPreviewResult(DEMO_RESULT_V1);
     setIsScanning(true);
@@ -571,7 +759,7 @@ export default function App() {
       },
       prefersReducedMotion ? 150 : 2000,
     );
-  }, [loadEditableState, prefersReducedMotion, scrollToWorkspace]);
+  }, [cancelInFlightAnalysis, loadEditableState, prefersReducedMotion, scrollToWorkspace]);
 
   const recomputeQuestionsFromServer = useCallback(
     async (targetState: BriefState) => {
@@ -591,13 +779,31 @@ export default function App() {
       }
       const controller = new AbortController();
       recomputeAbortRef.current = controller;
+      const queueId = createQueueId();
       const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
       recomputeSeqRef.current += 1;
       const seq = recomputeSeqRef.current;
 
       setIsRecomputingQuestions(true);
+      setIsQueuedInLine(false);
       setQuestionsRecomputeError(null);
+
+      let pollActive = true;
+      const pollInterval = window.setInterval(async () => {
+        if (!pollActive || seq !== recomputeSeqRef.current) return;
+        try {
+          const statusRes = await fetch(
+            `/api/queue-status?id=${encodeURIComponent(queueId)}`,
+            { signal: controller.signal },
+          );
+          if (!statusRes.ok || !pollActive || seq !== recomputeSeqRef.current) return;
+          const statusData = (await statusRes.json()) as { inQueue?: boolean };
+          setIsQueuedInLine(Boolean(statusData?.inQueue));
+        } catch {
+          // Ignore transient status poll failures
+        }
+      }, 450);
 
       try {
         const res = await fetch('/api/analyze', {
@@ -609,6 +815,7 @@ export default function App() {
             requestText: trimmedReq,
             replyText: trimmedReply,
             briefState: targetState,
+            queueId,
           }),
         });
 
@@ -628,7 +835,12 @@ export default function App() {
           const msg = toFriendlyApiError({
             status: res.status,
             code: typeof data?.code === 'string' ? data.code : undefined,
-            serverMessage: typeof data?.error === 'string' ? data.error.trim() : undefined,
+            serverMessage:
+              typeof data?.error === 'string'
+                ? data.error.trim()
+                : typeof data?.message === 'string'
+                  ? data.message.trim()
+                  : undefined,
           });
           setQuestionsRecomputeError(msg);
           return;
@@ -641,7 +853,40 @@ export default function App() {
           return;
         }
 
-        const returnedQuestions = data.questions as QuestionItem[];
+        if (typeof data.answeredByModel === 'string' && data.answeredByModel.trim()) {
+          setLastAnsweredModel(data.answeredByModel.trim());
+        }
+
+        const returnedQuestions = (data.questions as unknown[])
+          .filter(
+            (q): q is Record<string, unknown> =>
+              Boolean(q && typeof q === 'object' && typeof (q as { question?: unknown }).question === 'string'),
+          )
+          .map((q, idx): QuestionItem => {
+            const p = Number(q.priority);
+            const priority: 1 | 2 | 3 = p === 1 ? 1 : p === 2 ? 2 : 3;
+            return {
+              id: typeof q.id === 'string' && q.id ? q.id : `q-recomputed-${idx + 1}`,
+              priority,
+              question: String(q.question).trim(),
+              resolvesField:
+                typeof q.resolvesField === 'string' && q.resolvesField.trim()
+                  ? q.resolvesField.trim()
+                  : 'General',
+              targetField:
+                typeof q.targetField === 'string'
+                  ? (q.targetField as BriefFieldKey)
+                  : undefined,
+              included: q.included !== false,
+              isProjectTypeSpecific: Boolean(q.isProjectTypeSpecific),
+              needsCheck: Boolean(q.needsCheck),
+              checkReason:
+                typeof q.checkReason === 'string' && q.checkReason.trim()
+                  ? q.checkReason.trim()
+                  : undefined,
+            };
+          })
+          .filter((q) => q.question.length > 0);
         const baselineQuestions = displayedResultRef.current?.questions ?? [];
 
         setEditableQuestions((prev) => {
@@ -649,10 +894,11 @@ export default function App() {
             if (rq.needsCheck) {
               return { ...rq, included: true };
             }
+            const rqField = (rq.resolvesField ?? '').toLowerCase();
             const existing = prev.find(
               (pq) =>
                 (rq.targetField && pq.targetField === rq.targetField) ||
-                pq.resolvesField.toLowerCase() === rq.resolvesField.toLowerCase(),
+                (pq.resolvesField ?? '').toLowerCase() === rqField,
             );
             return {
               ...rq,
@@ -672,12 +918,15 @@ export default function App() {
         if (seq !== recomputeSeqRef.current) return;
         setQuestionsRecomputeError(toFriendlyApiError({ err }));
       } finally {
+        pollActive = false;
+        window.clearInterval(pollInterval);
         window.clearTimeout(timeoutId);
         if (recomputeAbortRef.current === controller) {
           recomputeAbortRef.current = null;
         }
         if (seq === recomputeSeqRef.current) {
           setIsRecomputingQuestions(false);
+          setIsQueuedInLine(false);
         }
       }
     },
@@ -691,24 +940,59 @@ export default function App() {
   }, [recomputeQuestionsFromServer]);
 
   const handleUpdateBriefField = useCallback(
-    (key: BriefFieldKey, rawValue: string) => {
+    (
+      key: BriefFieldKey,
+      rawValue: string,
+      options?: { forceKeepAnyway?: boolean },
+    ) => {
       const prevState = latestBriefStateRef.current;
       if (!prevState) return;
 
       const trimmed = rawValue.trim();
-      const nextFieldState: BriefFieldState = trimmed
-        ? {
-            value: rawValue,
+      let nextFieldState: BriefFieldState;
+
+      if (!trimmed) {
+        nextFieldState = {
+          value: 'To be confirmed',
+          status: 'missing',
+          source: 'user-entered',
+          quote: undefined,
+        };
+      } else {
+        const validation = validateBriefFieldValue(key, trimmed);
+        if (validation.outcome === 'gibberish') {
+          if (!options?.forceKeepAnyway) {
+            return;
+          }
+          nextFieldState = {
+            value: trimmed,
+            status: 'unclear',
+            source: 'user-entered',
+            quote: undefined,
+            needsCheck: true,
+            userUnchecked: true,
+          };
+        } else if (validation.outcome === 'needs_check') {
+          nextFieldState = {
+            value: trimmed,
+            status: 'unclear',
+            source: 'user-entered',
+            quote: undefined,
+            needsCheck: true,
+            userUnchecked: false,
+            followUpQuestion: validation.followUpQuestion,
+          };
+        } else {
+          nextFieldState = {
+            value: trimmed,
             status: 'clear',
             source: 'user-entered',
             quote: undefined,
-          }
-        : {
-            value: 'To be confirmed',
-            status: 'missing',
-            source: 'user-entered',
-            quote: undefined,
+            needsCheck: false,
+            userUnchecked: false,
           };
+        }
+      }
 
       const nextBriefState: BriefState = {
         ...prevState,
@@ -734,16 +1018,32 @@ export default function App() {
       setQuestionsUpdatedAfterEdit(true);
       setQuestionsRecomputeError(null);
 
+      const prevField = prevState[key];
+      const fieldMeaningfullyChanged =
+        prevField.status !== nextFieldState.status ||
+        prevField.value.trim() !== nextFieldState.value.trim() ||
+        Boolean(prevField.needsCheck) !== Boolean(nextFieldState.needsCheck);
+
+      if (key === 'project' || !fieldMeaningfullyChanged) {
+        return;
+      }
+
       if (recomputeDebounceRef.current) {
         window.clearTimeout(recomputeDebounceRef.current);
       }
+
+      // Use deterministic local checks for Needs a check / Keep anyway (no AI call)
+      if (nextFieldState.status === 'unclear') {
+        return;
+      }
+
       if (!demoActive && latestRequestTextRef.current.trim()) {
         recomputeDebounceRef.current = window.setTimeout(() => {
           recomputeDebounceRef.current = null;
           if (latestBriefStateRef.current) {
             void recomputeQuestionsFromServer(latestBriefStateRef.current);
           }
-        }, 600);
+        }, 1200);
       }
     },
     [demoActive, recomputeQuestionsFromServer],
@@ -754,12 +1054,13 @@ export default function App() {
       itemId: string,
       universalKey: UniversalFieldKey | null | undefined,
       value: string,
+      options?: { forceKeepAnyway?: boolean },
     ) => {
       setMissingAnswers((prev) => ({ ...prev, [itemId]: value }));
       if (universalKey) {
         const briefField = UNIVERSAL_KEY_TO_BRIEF_FIELD[universalKey];
         if (briefField) {
-          handleUpdateBriefField(briefField, value);
+          handleUpdateBriefField(briefField, value, options);
         }
       }
     },
@@ -796,6 +1097,9 @@ export default function App() {
       const trimmedReq = requestText.trim();
       const trimmedReply = replyText.trim();
 
+      analyzeSeqRef.current += 1;
+      const seq = analyzeSeqRef.current;
+
       isAnalyzingRef.current = true;
       setIsLoading(true);
       setErrorMessage(null);
@@ -811,8 +1115,30 @@ export default function App() {
             window.setTimeout(resolve, prefersReducedMotion ? 150 : 2000);
           });
 
+      if (analyzeAbortRef.current) {
+        analyzeAbortRef.current.abort();
+      }
       const controller = new AbortController();
+      analyzeAbortRef.current = controller;
+      const queueId = createQueueId();
       const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      setIsQueuedInLine(false);
+
+      let pollActive = true;
+      const pollInterval = window.setInterval(async () => {
+        if (!pollActive || seq !== analyzeSeqRef.current) return;
+        try {
+          const statusRes = await fetch(
+            `/api/queue-status?id=${encodeURIComponent(queueId)}`,
+            { signal: controller.signal },
+          );
+          if (!statusRes.ok || !pollActive || seq !== analyzeSeqRef.current) return;
+          const statusData = (await statusRes.json()) as { inQueue?: boolean };
+          setIsQueuedInLine(Boolean(statusData?.inQueue));
+        } catch {
+          // Ignore transient status poll failures
+        }
+      }, 450);
 
       try {
         const apiPromise = (async (): Promise<
@@ -826,6 +1152,7 @@ export default function App() {
               requestText: trimmedReq,
               replyText: withReply ? trimmedReply : '',
               previousVersion: 1,
+              queueId,
             }),
           });
 
@@ -845,7 +1172,11 @@ export default function App() {
                 status: res.status,
                 code: typeof data?.code === 'string' ? data.code : undefined,
                 serverMessage:
-                  typeof data?.error === 'string' ? data.error.trim() : undefined,
+                  typeof data?.error === 'string'
+                    ? data.error.trim()
+                    : typeof data?.message === 'string'
+                      ? data.message.trim()
+                      : undefined,
               }),
             };
           }
@@ -869,13 +1200,66 @@ export default function App() {
             };
           }
 
-          if (!withReply) {
+          if (data.mode === 'basic' && Array.isArray((data as unknown as AnalysisResult).items)) {
+            const rawUnclearBare = (data as unknown as AnalysisResult).items.find(
+              (item) =>
+                item.id === 'local-unclear-deliverables' &&
+                item.status === 'unclear' &&
+                item.quoteVerified === true &&
+                typeof item.quote === 'string' &&
+                item.quote.trim().length > 0 &&
+                findVerifiedQuoteInText(item.quote, trimmedReq).found,
+            );
+            if (rawUnclearBare) {
+              const matched = findVerifiedQuoteInText(rawUnclearBare.quote, trimmedReq);
+              const restoredItem: ReviewItem = {
+                ...rawUnclearBare,
+                quote: matched.matchedText,
+                quoteVerified: true,
+                quoteSource: 'original',
+                unverifiedNotice: undefined,
+              };
+              const wasDowngraded = verified.items.some(
+                (item) =>
+                  item.id === 'local-unclear-deliverables' && item.status === 'missing',
+              );
+              const filteredItems = verified.items.filter(
+                (item) => item.id !== 'local-unclear-deliverables',
+              );
+              verified = {
+                ...verified,
+                items: [restoredItem, ...filteredItems],
+                checklist: verified.checklist.map((chk) =>
+                  chk.id === `chk-${restoredItem.id}`
+                    ? { ...chk, group: 'needs_confirmation' }
+                    : chk,
+                ),
+                verification: wasDowngraded
+                  ? {
+                      verifiedCount: verified.verification.verifiedCount + 1,
+                      attemptedCount: verified.verification.attemptedCount,
+                      downgradedCount: Math.max(0, verified.verification.downgradedCount - 1),
+                    }
+                  : verified.verification,
+              };
+            }
+          }
+
+          if (typeof data.answeredByModel === 'string' && data.answeredByModel.trim()) {
+            verified = { ...verified, answeredByModel: data.answeredByModel.trim() };
+          }
+          if (data.mode === 'basic' || data.mode === 'ai') {
+            verified = { ...verified, mode: data.mode };
+          }
+
+          if (!withReply && seq === analyzeSeqRef.current) {
             setScanPreviewResult(verified);
           }
           return { verified };
         })();
 
         const [apiOutcome] = await Promise.all([apiPromise, scanDelayPromise]);
+        if (seq !== analyzeSeqRef.current) return;
 
         if ('error' in apiOutcome) {
           setTargetError(apiOutcome.error);
@@ -883,6 +1267,7 @@ export default function App() {
         }
 
         const verified = apiOutcome.verified;
+        setLastAnsweredModel(verified.answeredByModel ?? null);
         if (withReply) {
           const v2: AnalysisResult = { ...verified, version: 2 };
           setResultV2(v2);
@@ -900,13 +1285,22 @@ export default function App() {
           scrollToWorkspace();
         }
       } catch (err: unknown) {
+        if (seq !== analyzeSeqRef.current) return;
         setTargetError(toFriendlyApiError({ err }));
       } finally {
+        pollActive = false;
+        window.clearInterval(pollInterval);
         window.clearTimeout(timeoutId);
-        isAnalyzingRef.current = false;
-        setIsScanning(false);
-        setScanPreviewResult(null);
-        setIsLoading(false);
+        if (analyzeAbortRef.current === controller) {
+          analyzeAbortRef.current = null;
+        }
+        if (seq === analyzeSeqRef.current) {
+          isAnalyzingRef.current = false;
+          setIsScanning(false);
+          setIsQueuedInLine(false);
+          setScanPreviewResult(null);
+          setIsLoading(false);
+        }
       }
     },
     [requestText, replyText, prefersReducedMotion, loadEditableState, scrollToWorkspace],
@@ -1018,12 +1412,13 @@ export default function App() {
   );
 
   const handleStartDemo = useCallback(() => {
+    cancelInFlightAnalysis();
     setReplyText('');
     setDemoActive(true);
     setDemoPlaying(true);
     setDemoCompleted(false);
     enterDemoStep(1, false);
-  }, [enterDemoStep]);
+  }, [cancelInFlightAnalysis, enterDemoStep]);
 
   const handleExitDemo = useCallback(() => {
     setDemoActive(false);
@@ -1106,12 +1501,18 @@ export default function App() {
           <div id="workspace" className="scroll-mt-20 space-y-8">
             {/* Version Timeline (Before/After red strike-through diff) */}
             {resultV1 && resultV2 && activeStep !== 'paste' && (
-              <VersionTimeline
-                resultV1={resultV1}
-                resultV2={resultV2}
-                activeVersion={activeVersion}
-                onSwitchVersion={handleSwitchVersion}
-              />
+              <ErrorBoundary
+                fallbackTitle="Could not display the version comparison"
+                onReset={() => handleSwitchVersion(1)}
+                onRunOfflineDemo={handleTryBakeryExample}
+              >
+                <VersionTimeline
+                  resultV1={resultV1}
+                  resultV2={resultV2}
+                  activeVersion={activeVersion}
+                  onSwitchVersion={handleSwitchVersion}
+                />
+              </ErrorBoundary>
             )}
 
             <AnimatePresence mode="wait">
@@ -1146,6 +1547,7 @@ export default function App() {
                       hasResult={Boolean(displayedResult)}
                       errorMessage={errorMessage}
                       isDemoActive={demoActive}
+                      waitingStatusMessage={waitingStatusMessage}
                       textareaRef={pasteTextareaRef}
                     />
                   </ErrorBoundary>
@@ -1272,6 +1674,7 @@ export default function App() {
                       onRetryRecomputeQuestions={handleRetryRecomputeQuestions}
                       replyErrorMessage={replyErrorMessage}
                       onRunOfflineDemo={handleTryBakeryExample}
+                      waitingStatusMessage={waitingStatusMessage}
                     />
                   </ErrorBoundary>
                 </motion.div>
@@ -1294,7 +1697,14 @@ export default function App() {
       <footer className="border-t border-[var(--ink)] bg-[var(--bg-card)] py-6 px-4 sm:px-6 lg:px-8 mb-16 md:mb-0">
         <div className="max-w-[1100px] mx-auto flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
           <span>BriefReady — Red-pen clarity for client messages.</span>
-          <span>No accounts · Nothing stored · Quote-verified briefs</span>
+          <div className="flex flex-wrap items-center gap-3">
+            {lastAnsweredModel && (
+              <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                answered by {lastAnsweredModel}
+              </span>
+            )}
+            <span>No accounts · Nothing stored · Quote-verified briefs</span>
+          </div>
         </div>
       </footer>
 
@@ -1327,7 +1737,13 @@ export default function App() {
         />
       )}
 
-      <PreviewModal isOpen={previewOpen} onClose={() => setPreviewOpen(false)} />
+      <ErrorBoundary
+        fallbackTitle="Could not display the walkthrough preview"
+        onReset={() => setPreviewOpen(false)}
+        onRunOfflineDemo={handleTryBakeryExample}
+      >
+        <PreviewModal isOpen={previewOpen} onClose={() => setPreviewOpen(false)} />
+      </ErrorBoundary>
     </div>
   );
 }

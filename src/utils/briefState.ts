@@ -308,15 +308,54 @@ export function syncQuestionsWithBriefState(params: {
         return false;
       }
     }
+    if (editedFieldKey) {
+      const editedField = briefState[editedFieldKey];
+      if (
+        editedField?.status === 'unclear' &&
+        editedField.needsCheck &&
+        editedField.followUpQuestion &&
+        !editedField.userUnchecked &&
+        inferTargetFieldsForQuestion(q).includes(editedFieldKey)
+      ) {
+        // Replaced by shorter follow-up question for this field
+        return false;
+      }
+    }
     return !isQuestionAnsweredByBrief(q, briefState);
   });
 
   // 2. If any universal field is currently missing/unclear and has NO question covering it
-  //    (e.g. user cleared a field they previously filled), bring its question back.
+  //    (e.g. user cleared a field they previously filled), bring its question back,
+  //    or insert the shorter follow-up question when a readable field failed field-level check.
   const result = [...kept];
   for (const key of UNIVERSAL_BRIEF_FIELDS) {
     const field = briefState[key];
     if (field.status === 'clear') continue;
+
+    if (
+      field.status === 'unclear' &&
+      field.needsCheck &&
+      field.followUpQuestion &&
+      !field.userUnchecked
+    ) {
+      const filtered = result.filter(
+        (q) => !inferTargetFieldsForQuestion(q).includes(key),
+      );
+      result.length = 0;
+      result.push(...filtered);
+      const fallback = DEFAULT_FIELD_QUESTIONS[key];
+      result.push({
+        id: `followup-${key}`,
+        priority: 1,
+        resolvesField: fallback.resolvesField,
+        targetField: key,
+        question: field.followUpQuestion,
+        included: true,
+        needsCheck: true,
+        checkReason: `Needs a check: "${field.value}"`,
+      });
+      continue;
+    }
 
     const alreadyCovered = result.some(
       (q) => !q.needsCheck && inferTargetFieldsForQuestion(q).includes(key),
@@ -345,7 +384,14 @@ export function syncQuestionsWithBriefState(params: {
     }
   }
 
-  return result.sort((a, b) => a.priority - b.priority);
+  const seenIds = new Set<string>();
+  const deduped = result.filter((q) => {
+    if (seenIds.has(q.id)) return false;
+    seenIds.add(q.id);
+    return true;
+  });
+
+  return deduped.sort((a, b) => a.priority - b.priority);
 }
 
 const BRIEF_FIELD_DISPLAY_LABELS: Record<BriefFieldKey, string> = {
@@ -408,6 +454,34 @@ export function syncChecklistWithUserEdit(
       {
         id: userChecklistId,
         group: 'must_have',
+        text: newText,
+        checked: false,
+        sourceQuote: undefined,
+        source: 'user-entered',
+      },
+    ];
+  }
+
+  if (nextFieldState.status === 'unclear' && nextFieldState.source === 'user-entered') {
+    const newText = `${label}: ${nextFieldState.value.trim()} — Needs a check`;
+    if (matchIdx >= 0) {
+      return checklist.map((item, i) =>
+        i === matchIdx
+          ? {
+              ...item,
+              group: 'needs_confirmation',
+              text: newText,
+              sourceQuote: undefined,
+              source: 'user-entered',
+            }
+          : item,
+      );
+    }
+    return [
+      ...checklist,
+      {
+        id: userChecklistId,
+        group: 'needs_confirmation',
         text: newText,
         checked: false,
         sourceQuote: undefined,

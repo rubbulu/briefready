@@ -39,6 +39,7 @@ interface QuestionsStepProps {
   onRetryRecomputeQuestions?: () => void;
   replyErrorMessage?: string | null;
   onRunOfflineDemo?: () => void;
+  waitingStatusMessage?: string;
 }
 
 const PRIORITY_GROUPS: {
@@ -97,6 +98,7 @@ export function QuestionsStep({
   onRetryRecomputeQuestions,
   replyErrorMessage = null,
   onRunOfflineDemo,
+  waitingStatusMessage = 'Scanning...',
 }: QuestionsStepProps) {
   const prefersReducedMotion = useReducedMotion();
   const selectedCount = questions.filter((q) => q.included).length;
@@ -126,7 +128,7 @@ export function QuestionsStep({
             {isRecomputingQuestions && (
               <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                <span>Updating questions after your edit...</span>
+                <span>{waitingStatusMessage}</span>
               </p>
             )}
             {!isRecomputingQuestions && questionsUpdatedAfterEdit && !questionsRecomputeError && (
@@ -443,7 +445,7 @@ export function QuestionsStep({
                 {isLoading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                    <span>Updating to Version 2...</span>
+                    <span>{waitingStatusMessage}</span>
                   </>
                 ) : (
                   <>

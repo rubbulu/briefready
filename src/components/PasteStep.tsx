@@ -37,6 +37,7 @@ interface PasteStepProps {
   hasResult: boolean;
   errorMessage: string | null;
   isDemoActive: boolean;
+  waitingStatusMessage?: string;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -295,6 +296,7 @@ export function PasteStep({
   hasResult,
   errorMessage,
   isDemoActive,
+  waitingStatusMessage = 'Scanning...',
   textareaRef,
 }: PasteStepProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -750,7 +752,7 @@ export function PasteStep({
                     {busy ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                        <span>Marking it up...</span>
+                        <span>{waitingStatusMessage}</span>
                       </>
                     ) : (
                       <>

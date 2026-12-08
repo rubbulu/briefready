@@ -59,6 +59,9 @@ export interface BriefFieldState {
   status: ReviewStatus;
   source: BriefFieldSource;
   quote?: string;
+  needsCheck?: boolean;
+  userUnchecked?: boolean;
+  followUpQuestion?: string;
 }
 
 export type BriefState = Record<BriefFieldKey, BriefFieldState>;
@@ -113,6 +116,8 @@ export interface AnalysisResult {
   vagueWordsFound: string[];
   contradictionsFound: boolean;
   nonAssumptions?: string[];
+  answeredByModel?: string;
+  mode?: 'ai' | 'basic';
 }
 
 export interface SamplePreset {
