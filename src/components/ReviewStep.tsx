@@ -51,6 +51,8 @@ interface ReviewStepProps {
   isDemoActive: boolean;
   showHighlightsInDemo: boolean;
   showListsInDemo: boolean;
+  readOnly?: boolean;
+  sourceLabel?: string;
 }
 
 const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
@@ -196,11 +198,13 @@ function MissingBlankSlot({
   value,
   fieldState,
   onChange,
+  readOnly = false,
 }: {
   item: ReviewItem;
   value: string;
   fieldState?: BriefFieldState;
   onChange: (val: string, options?: { forceKeepAnyway?: boolean }) => void;
+  readOnly?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -366,8 +370,11 @@ function MissingBlankSlot({
         ) : (
           <button
             type="button"
-            onClick={startEditing}
-            className={`w-full text-left rounded-[4px] border border-dashed px-3 py-2 min-h-[38px] text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+            disabled={readOnly}
+            onClick={() => {
+              if (!readOnly) startEditing();
+            }}
+            className={`w-full text-left rounded-[4px] border border-dashed px-3 py-2 min-h-[38px] text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${readOnly ? 'cursor-default' : ''} ${
               isNeedsCheck
                 ? 'border-[var(--status-unclear)] bg-[var(--bg-paper)] text-[var(--ink)]'
                 : isClearUser || value.trim()
@@ -395,7 +402,7 @@ function MissingBlankSlot({
                   </span>
                 )
               )}
-              <PencilLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              {!readOnly && <PencilLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
             </span>
           </button>
         )}
@@ -418,6 +425,8 @@ export function ReviewStep({
   isDemoActive,
   showHighlightsInDemo,
   showListsInDemo,
+  readOnly = false,
+  sourceLabel,
 }: ReviewStepProps) {
   const prefersReducedMotion = useReducedMotion();
   const [glowItemId, setGlowItemId] = useState<string | null>(null);
@@ -545,6 +554,12 @@ export function ReviewStep({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {sourceLabel && (
+            <div className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--ink)]/25 bg-[var(--bg-paper)] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)]">
+              <span>{sourceLabel}</span>
+            </div>
+          )}
+
           {result.mode === 'basic' && (
             <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--status-unclear)] bg-[var(--bg-paper)] px-3 py-2 text-xs font-semibold text-[var(--status-unclear-text)]">
               <AlertTriangle className="w-3.5 h-3.5 text-[var(--status-unclear)] shrink-0" aria-hidden="true" />
@@ -586,7 +601,7 @@ export function ReviewStep({
               </p>
             </div>
 
-            {!isDemoActive && (
+            {!isDemoActive && !readOnly && (
               <button
                 type="button"
                 onClick={onEditMessage}
@@ -613,7 +628,7 @@ export function ReviewStep({
             <div className="rounded-[6px] bg-[var(--bg-paper)] border border-[var(--ink)]/25 p-4 space-y-2">
               <div className="text-xs font-semibold text-[var(--status-clear)] flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Client reply (Version 2 evidence)</span>
+                <span>Client reply (Version {result.version} evidence)</span>
               </div>
               <HighlightedMessagePane
                 segments={replySegments}
@@ -876,6 +891,7 @@ export function ReviewStep({
                             item={item}
                             value={slotValue}
                             fieldState={mappedFieldState}
+                            readOnly={readOnly}
                             onChange={(val, opts) =>
                               onChangeMissingAnswer(item.id, item.universalKey, val, opts)
                             }

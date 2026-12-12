@@ -37,6 +37,13 @@ import {
   findVerifiedQuoteInText,
   verifyAnalysisResult,
 } from './src/utils/quoteVerifier.ts';
+import {
+  IngestError,
+  createIngestMiddleware,
+  handleIngestExpressError,
+  ingestUploadedBuffer,
+} from './server/ingest.ts';
+import { runIngestFixtureSuite } from './server/ingestFixtures.ts';
 
 dotenv.config();
 
@@ -3785,6 +3792,10 @@ function runLocalAnalyzerSelfTests() {
 async function createApp() {
   const app = express();
   app.set('trust proxy', true);
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'microphone=(self)');
+    next();
+  });
   seedPreCachedSamples();
   app.use(express.json({ limit: '64kb' }));
   app.use(
@@ -3830,6 +3841,187 @@ async function createApp() {
       queued: concurrencyQueue.length,
       inQueue: idx !== -1,
       position: idx !== -1 ? idx + 1 : 0,
+    });
+  });
+
+  const ingestUpload = createIngestMiddleware();
+
+  app.post('/api/ingest', (req, res) => {
+    ingestUpload(req, res, async (uploadErr: unknown) => {
+      if (uploadErr) {
+        if (!handleIngestExpressError(uploadErr, res)) {
+          res.status(400).json({
+            code: 'UPLOAD_ERROR',
+            message: 'Could not read the uploaded file. Please try again or paste text instead.',
+          });
+        }
+        return;
+      }
+
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({
+          code: 'NO_FILE',
+          message: 'Please choose a file or record a voice note first.',
+        });
+        return;
+      }
+
+      const rawDuration = req.body?.durationSec;
+      const parsedDuration =
+        typeof rawDuration === 'string' && rawDuration.trim()
+          ? Number(rawDuration)
+          : typeof rawDuration === 'number'
+            ? rawDuration
+            : undefined;
+      const durationSec =
+        typeof parsedDuration === 'number' && Number.isFinite(parsedDuration) && parsedDuration >= 0
+          ? parsedDuration
+          : undefined;
+
+      const transcribeAudioWithChain = async ({
+        buffer,
+        mimeType,
+      }: {
+        buffer: Buffer;
+        mimeType: string;
+      }): Promise<{ transcript: string; model: string }> => {
+        const ai = getAiClient();
+        if (!ai) {
+          throw new IngestError(
+            503,
+            'MISSING_API_KEY',
+            'Voice-note transcription requires the AI service, which is unavailable right now. Please paste text instead.',
+          );
+        }
+
+        await ensureModelsValidated(ai);
+        if (!hasAnyEligibleModel()) {
+          throw new IngestError(
+            429,
+            'QUOTA',
+            'Free AI quota is used up for today. Please paste text instead.',
+          );
+        }
+
+        const queueId = `ingest-${crypto.randomUUID()}`;
+        const deadlineMs = Date.now() + SERVER_OVERALL_DEADLINE_MS;
+        const slot = await acquireConcurrencySlot(queueId, undefined, deadlineMs);
+        if (slot === 'full') {
+          throw new IngestError(
+            503,
+            'BUSY',
+            'Transcription is busy right now. Please try again in a moment or paste text instead.',
+          );
+        }
+        if (slot === 'timeout' || slot === 'aborted') {
+          throw new IngestError(
+            504,
+            'TIMEOUT',
+            'Voice transcription waited too long. Please try again or paste text instead.',
+          );
+        }
+
+        const audioBase64 = buffer.toString('base64');
+        let sawQuota = false;
+        let sawNonQuota = false;
+        let eligible = 0;
+        let skippedCooldown = 0;
+
+        try {
+          for (const model of MODEL_CHAIN) {
+            if (invalidModels.has(model)) continue;
+            const blockedUntil = modelCooldownUntil.get(model) ?? 0;
+            if (Date.now() < blockedUntil) {
+              skippedCooldown += 1;
+              continue;
+            }
+            eligible += 1;
+            const remainingMs = deadlineMs - Date.now();
+            if (remainingMs < MIN_REMAINING_FOR_MODEL_ATTEMPT_MS) {
+              break;
+            }
+
+            const attemptTimeoutMs = Math.min(FIRST_MODEL_ATTEMPT_TIMEOUT_MS, remainingMs);
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              const resp = await Promise.race([
+                ai.models.generateContent({
+                  model,
+                  contents: [
+                    {
+                      inlineData: {
+                        mimeType,
+                        data: audioBase64,
+                      },
+                    },
+                    {
+                      text: 'Transcribe the spoken words in this audio recording verbatim as plain text. Do not summarize, embellish, or invent words. If no speech is audible, return an empty string.',
+                    },
+                  ],
+                }),
+                new Promise<never>((_resolve, reject) => {
+                  timer = setTimeout(() => reject(new Error('REQUEST_TIMEOUT')), attemptTimeoutMs);
+                }),
+              ]);
+              const text = (resp.text ?? '').trim();
+              return { transcript: text, model };
+            } catch (err: unknown) {
+              if (isQuotaOrRateLimitError(err)) {
+                sawQuota = true;
+                modelCooldownUntil.set(model, Date.now() + MODEL_COOLDOWN_MS);
+                continue;
+              }
+              sawNonQuota = true;
+              if (isModelNotFoundError(err)) {
+                invalidModels.add(model);
+                continue;
+              }
+              if (isTransientOrServerError(err) || isAuthOrPermissionError(err)) {
+                continue;
+              }
+              continue;
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
+          }
+
+          if ((sawQuota && !sawNonQuota) || (eligible === 0 && skippedCooldown > 0)) {
+            throw new IngestError(
+              429,
+              'QUOTA',
+              'Free AI quota is used up for today. Please paste text instead.',
+            );
+          }
+
+          throw new IngestError(
+            503,
+            'TRANSCRIBE_FAILED',
+            'Could not transcribe the voice note right now. Please try again or paste text instead.',
+          );
+        } finally {
+          releaseConcurrencySlot();
+        }
+      };
+
+      try {
+        const result = await ingestUploadedBuffer({
+          fileName: file.originalname || 'upload',
+          buffer: file.buffer,
+          durationSec,
+          transcribeAudio: transcribeAudioWithChain,
+        });
+        res.json(result);
+      } catch (err: unknown) {
+        if (!handleIngestExpressError(err, res)) {
+          res.status(500).json({
+            code: 'INGEST_FAILED',
+            message: 'Could not extract text from this file. Please paste text instead.',
+          });
+        }
+      } finally {
+        file.buffer = Buffer.alloc(0);
+      }
     });
   });
 
@@ -4567,6 +4759,11 @@ ${contradictionHints.length > 0 ? `\nPotential contradiction hints to check care
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    app.get('/api/dev/ingest-fixtures', async (_req, res) => {
+      const report = await runIngestFixtureSuite();
+      res.status(report.ok ? 200 : 500).json(report);
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },

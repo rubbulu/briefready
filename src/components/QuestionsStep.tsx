@@ -40,6 +40,7 @@ interface QuestionsStepProps {
   replyErrorMessage?: string | null;
   onRunOfflineDemo?: () => void;
   waitingStatusMessage?: string;
+  readOnly?: boolean;
 }
 
 const PRIORITY_GROUPS: {
@@ -99,6 +100,7 @@ export function QuestionsStep({
   replyErrorMessage = null,
   onRunOfflineDemo,
   waitingStatusMessage = 'Scanning...',
+  readOnly = false,
 }: QuestionsStepProps) {
   const prefersReducedMotion = useReducedMotion();
   const selectedCount = questions.filter((q) => q.included).length;
@@ -275,10 +277,13 @@ export function QuestionsStep({
                               <button
                                 type="button"
                                 role="checkbox"
+                                disabled={readOnly}
                                 aria-checked={q.included}
                                 aria-label={`Include question ${cardNum} about ${q.resolvesField}`}
-                                onClick={() => onToggleInclude(q.id)}
-                                className="mt-0.5 min-w-[28px] min-h-[28px] flex items-center justify-center text-[var(--accent)] hover:text-[var(--accent-hover)] shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
+                                onClick={() => {
+                                  if (!readOnly) onToggleInclude(q.id);
+                                }}
+                                className="mt-0.5 min-w-[28px] min-h-[28px] flex items-center justify-center text-[var(--accent)] hover:text-[var(--accent-hover)] shrink-0 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
                               >
                                 {q.included ? (
                                   <CheckSquare className="w-5 h-5" aria-hidden="true" />
@@ -331,8 +336,11 @@ export function QuestionsStep({
                                 <textarea
                                   id={`question-input-${q.id}`}
                                   rows={2}
+                                  readOnly={readOnly}
                                   value={q.question}
-                                  onChange={(e) => onChangeQuestion(q.id, e.target.value)}
+                                  onChange={(e) => {
+                                    if (!readOnly) onChangeQuestion(q.id, e.target.value);
+                                  }}
                                   className="w-full rounded-[4px] border border-[var(--ink)]/30 bg-[var(--bg-card)] px-3.5 py-2 text-sm text-[var(--ink)] leading-relaxed focus:outline-none focus:border-[var(--ink)] focus:ring-2 focus:ring-[var(--accent)] resize-y"
                                 />
                               </div>
@@ -349,8 +357,8 @@ export function QuestionsStep({
         )}
       </section>
 
-      {/* Client Reply Update -> Version 2 */}
-      {!isDemoActive && (
+      {/* Client Reply Update -> Version N+1 */}
+      {!isDemoActive && !readOnly && (
         <section
           id="section-reply"
           aria-labelledby="reply-update-heading"
@@ -361,7 +369,7 @@ export function QuestionsStep({
               id="reply-update-heading"
               className="font-serif text-2xl sm:text-3xl text-[var(--ink)]"
             >
-              Got a reply? Update to Version 2
+              Got a reply? Update to Version {currentVersion + 1}
             </h3>
             <p className="text-sm text-[var(--ink-muted)] mt-1">
               Paste your client’s reply below to verify new quotes and compare before/after changes.
@@ -451,7 +459,7 @@ export function QuestionsStep({
                   <>
                     <Send className="w-4 h-4" aria-hidden="true" />
                     <span>
-                      Update brief (Version {currentVersion >= 2 ? currentVersion : 2})
+                      Update brief (Version {currentVersion + 1})
                     </span>
                   </>
                 )}

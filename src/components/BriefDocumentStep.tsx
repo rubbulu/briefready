@@ -3,12 +3,10 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  CheckSquare,
   Copy,
   Edit3,
   HelpCircle,
   PencilLine,
-  Square,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +19,7 @@ import type {
   ChecklistItem,
   ProjectType,
 } from '../types/brief.ts';
+import type { ScopeChangeRecord } from '../types/workspace.ts';
 import { getBriefFieldCounts } from '../utils/briefState.ts';
 import {
   BRIEF_FIELD_PLACEHOLDERS,
@@ -45,6 +44,9 @@ interface BriefDocumentStepProps {
   onContinueToQuestions: () => void;
   isDemoActive: boolean;
   highlightSection?: boolean;
+  readOnly?: boolean;
+  scopeChanges?: ScopeChangeRecord[];
+  sourceLabel?: string;
 }
 
 const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
@@ -159,12 +161,16 @@ function InlineBriefField({
   fieldState,
   multiline,
   onChange,
+  readOnly = false,
+  fieldScopeChange,
 }: {
   fieldKey: BriefFieldKey;
   label: string;
   fieldState: BriefFieldState;
   multiline?: boolean;
   onChange: (val: string, options?: { forceKeepAnyway?: boolean }) => void;
+  readOnly?: boolean;
+  fieldScopeChange?: ScopeChangeRecord;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -189,6 +195,7 @@ function InlineBriefField({
   }, [editing]);
 
   const startEditing = () => {
+    if (readOnly) return;
     const startVal = isTbc ? '' : value;
     setDraft(startVal);
     setGibberishMessage(null);
@@ -241,13 +248,18 @@ function InlineBriefField({
 
   return (
     <div className="py-4 border-b border-[var(--ink)]/20 last:border-b-0 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-5 items-start">
-      <div className="sm:col-span-4 pt-1">
+      <div className="sm:col-span-4 pt-1 flex flex-wrap items-center gap-2">
         <label
           htmlFor={`brief-doc-${fieldKey}`}
           className="text-xs sm:text-sm font-semibold text-[var(--ink-muted)]"
         >
           {label}
         </label>
+        {fieldScopeChange && (
+          <span className="rounded-[4px] border border-[var(--accent)] bg-[var(--bg-paper)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-text)]">
+            Changed in v{fieldScopeChange.toVersion}
+          </span>
+        )}
       </div>
 
       <div className="sm:col-span-8 space-y-2">
@@ -343,23 +355,29 @@ function InlineBriefField({
           <button
             id={`brief-doc-${fieldKey}`}
             type="button"
+            disabled={readOnly}
             onClick={startEditing}
-            aria-label={`${label}: To be confirmed. Click to fill in underlined blank.`}
-            className="w-full max-w-md inline-flex items-center justify-between gap-3 border-b-2 border-dashed border-[var(--status-unclear)] bg-[var(--bg-paper)] hover:bg-[var(--bg-subtle)] px-3 py-2 min-h-[38px] text-sm font-medium text-[var(--status-unclear-text)] transition-colors text-left cursor-text focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-t-[4px]"
+            aria-label={`${label}: To be confirmed.${readOnly ? '' : ' Click to fill in underlined blank.'}`}
+            className={`w-full max-w-md inline-flex items-center justify-between gap-3 border-b-2 border-dashed border-[var(--status-unclear)] bg-[var(--bg-paper)] px-3 py-2 min-h-[38px] text-sm font-medium text-[var(--status-unclear-text)] transition-colors text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-t-[4px] ${
+              readOnly ? 'cursor-default' : 'hover:bg-[var(--bg-subtle)] cursor-text'
+            }`}
           >
             <span className="inline-flex items-center gap-2">
               <HelpCircle className="w-4 h-4 text-[var(--status-unclear)] shrink-0" aria-hidden="true" />
               <span>To be confirmed</span>
             </span>
-            <span className="text-xs text-[var(--ink-muted)]">Click to fill</span>
+            {!readOnly && <span className="text-xs text-[var(--ink-muted)]">Click to fill</span>}
           </button>
         ) : isUserNeedsCheck ? (
           <button
             id={`brief-doc-${fieldKey}`}
             type="button"
+            disabled={readOnly}
             onClick={startEditing}
-            aria-label={`Edit ${label}: ${value} (Needs a check)`}
-            className="group w-full text-left rounded-[4px] px-3 py-2 border border-dashed border-[var(--status-unclear)] bg-[var(--bg-paper)] hover:bg-[var(--bg-subtle)] transition-colors flex items-start justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            aria-label={readOnly ? `${label}: ${value} (Needs a check)` : `Edit ${label}: ${value} (Needs a check)`}
+            className={`group w-full text-left rounded-[4px] px-3 py-2 border border-dashed border-[var(--status-unclear)] bg-[var(--bg-paper)] transition-colors flex items-start justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              readOnly ? 'cursor-default' : 'hover:bg-[var(--bg-subtle)]'
+            }`}
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed">
@@ -378,18 +396,23 @@ function InlineBriefField({
                 </span>
               </div>
             </div>
-            <Edit3
-              className="w-3.5 h-3.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 mt-1 shrink-0 transition-opacity"
-              aria-hidden="true"
-            />
+            {!readOnly && (
+              <Edit3
+                className="w-3.5 h-3.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 mt-1 shrink-0 transition-opacity"
+                aria-hidden="true"
+              />
+            )}
           </button>
         ) : (
           <button
             id={`brief-doc-${fieldKey}`}
             type="button"
+            disabled={readOnly}
             onClick={startEditing}
-            aria-label={`Edit ${label}: ${value}`}
-            className="group w-full text-left rounded-[4px] px-3 py-1.5 -mx-3 -my-1.5 hover:bg-[var(--bg-paper)] border border-transparent hover:border-[var(--ink)]/25 transition-colors flex items-start justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            aria-label={readOnly ? `${label}: ${value}` : `Edit ${label}: ${value}`}
+            className={`group w-full text-left rounded-[4px] px-3 py-1.5 -mx-3 -my-1.5 border border-transparent transition-colors flex items-start justify-between gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+              readOnly ? 'cursor-default' : 'hover:bg-[var(--bg-paper)] hover:border-[var(--ink)]/25'
+            }`}
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed">
@@ -407,10 +430,12 @@ function InlineBriefField({
                 </div>
               ) : null}
             </div>
-            <Edit3
-              className="w-3.5 h-3.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 mt-1 shrink-0 transition-opacity"
-              aria-hidden="true"
-            />
+            {!readOnly && (
+              <Edit3
+                className="w-3.5 h-3.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 mt-1 shrink-0 transition-opacity"
+                aria-hidden="true"
+              />
+            )}
           </button>
         )}
       </div>
@@ -432,6 +457,9 @@ export function BriefDocumentStep({
   onContinueToQuestions,
   isDemoActive,
   highlightSection = false,
+  readOnly = false,
+  scopeChanges = [],
+  sourceLabel,
 }: BriefDocumentStepProps) {
   const prefersReducedMotion = useReducedMotion();
   const [isShaking, setIsShaking] = useState(false);
@@ -509,6 +537,14 @@ export function BriefDocumentStep({
               <span className="tabular-nums">
                 {confirmedCount} of 8 fields confirmed · {clientVerifiedCount} verified in the client&apos;s words · {userEnteredCount} entered by you
               </span>
+              {sourceLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="rounded-[4px] border border-[var(--ink)]/25 bg-[var(--bg-paper)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)]">
+                    {sourceLabel}
+                  </span>
+                </>
+              )}
             </div>
             <h2
               id="brief-doc-heading"
@@ -554,17 +590,59 @@ export function BriefDocumentStep({
         </header>
 
         <div className="pt-2">
-          {BRIEF_FIELD_DEFS.map(({ key, label, multiline }) => (
-            <InlineBriefField
-              key={key}
-              fieldKey={key}
-              label={label}
-              fieldState={briefState[key]}
-              multiline={multiline}
-              onChange={(val, opts) => onChangeBriefField(key, val, opts)}
-            />
-          ))}
+          {BRIEF_FIELD_DEFS.map(({ key, label, multiline }) => {
+            const matchingChanges = scopeChanges.filter(
+              (sc) => sc.fieldKey === key && sc.toVersion <= result.version,
+            );
+            const latestFieldChange =
+              matchingChanges.length > 0
+                ? matchingChanges[matchingChanges.length - 1]
+                : undefined;
+            return (
+              <InlineBriefField
+                key={key}
+                fieldKey={key}
+                label={label}
+                fieldState={briefState[key]}
+                multiline={multiline}
+                readOnly={readOnly}
+                fieldScopeChange={latestFieldChange}
+                onChange={(val, opts) => onChangeBriefField(key, val, opts)}
+              />
+            );
+          })}
         </div>
+
+        {scopeChanges.filter((sc) => sc.toVersion <= result.version).length > 0 && (
+          <div className="mt-6 pt-5 border-t border-[var(--ink)]/20 space-y-2.5">
+            <h3 className="font-serif text-xl text-[var(--ink)]">Scope changes</h3>
+            <ul className="space-y-2">
+              {scopeChanges
+                .filter((sc) => sc.toVersion <= result.version)
+                .map((sc) => (
+                  <li
+                    key={sc.id}
+                    className="rounded-[6px] border border-dashed border-[var(--accent)] bg-[var(--bg-paper)] px-3.5 py-2.5 text-xs space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--ink)]">
+                        {sc.fieldLabel} · Changed in v{sc.toVersion}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline gap-2 font-mono">
+                      <span className="line-through decoration-[#D93A22] text-[var(--ink-muted)]">
+                        {sc.oldQuote ? `“${sc.oldQuote}”` : sc.oldValue}
+                      </span>
+                      <span aria-hidden="true">→</span>
+                      <span className="font-semibold text-[var(--status-clear)]">
+                        {sc.newQuote ? `“${sc.newQuote}”` : sc.newValue}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )}
       </motion.article>
 
       {/* Deliverables & Action Checklist */}
@@ -646,39 +724,52 @@ export function BriefDocumentStep({
                             delay: prefersReducedMotion ? 0 : idx * 0.06,
                             ease: [0.16, 1, 0.3, 1],
                           }}
-                          className={`flex items-start gap-2.5 rounded-[6px] px-3.5 py-3 ${cardClass}`}
+                          className={`flex items-start gap-2.5 rounded-[6px] px-3.5 py-3 transition-colors ${cardClass} ${
+                            item.checked
+                              ? '!border-l-[3px] !border-l-[#1E7A46] [border-left-style:solid]'
+                              : ''
+                          }`}
                         >
-                          <button
-                            type="button"
-                            role="checkbox"
-                            aria-checked={item.checked}
-                            aria-label={`Toggle checklist item: ${item.text}`}
-                            onClick={() => onToggleChecklistItem(item.id)}
-                            className="mt-0.5 text-[var(--accent)] hover:text-[var(--accent-hover)] shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded"
-                          >
-                            {item.checked ? (
-                              <CheckSquare className="w-4 h-4" aria-hidden="true" />
-                            ) : (
-                              <Square className="w-4 h-4 text-[var(--ink-muted)]" aria-hidden="true" />
+                          <div className="relative mt-0.5 flex items-center justify-center w-4 h-4 shrink-0">
+                            <input
+                              type="checkbox"
+                              checked={item.checked}
+                              disabled={readOnly}
+                              aria-label={`Mark checklist item done: ${item.text}`}
+                              onChange={() => {
+                                if (!readOnly) onToggleChecklistItem(item.id);
+                              }}
+                              className="peer appearance-none w-4 h-4 rounded-[4px] border border-[var(--ink)] bg-[var(--bg-card)] checked:bg-[#1E7A46] checked:border-[#1E7A46] cursor-pointer disabled:opacity-60 disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--bg-paper)] transition-colors"
+                            />
+                            {item.checked && (
+                              <Check
+                                className="w-3 h-3 text-white pointer-events-none absolute"
+                                strokeWidth={3}
+                                aria-hidden="true"
+                              />
                             )}
-                          </button>
+                          </div>
 
                           <div className="flex-1 min-w-0">
                             <input
                               type="text"
                               value={item.text}
+                              readOnly={readOnly}
                               aria-label="Edit checklist item"
-                              onChange={(e) => onChangeChecklistText(item.id, e.target.value)}
-                              className={`w-full bg-transparent text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded px-1 -mx-1 ${
-                                item.checked
-                                  ? 'line-through text-[var(--ink-muted)]'
-                                  : 'text-[var(--ink)] font-medium'
-                              }`}
+                              onChange={(e) => {
+                                if (!readOnly) onChangeChecklistText(item.id, e.target.value);
+                              }}
+                              className="w-full bg-transparent text-sm text-[#1A1A1A] font-medium focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded px-1 -mx-1"
                             />
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--ink-muted)]">
                               <span className={`font-semibold ${textClass}`}>
                                 {statusLabel}
                               </span>
+                              {item.checked && (
+                                <span className="inline-flex items-center rounded-[3px] bg-[#1E7A46] text-white px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+                                  Done
+                                </span>
+                              )}
                               {item.source === 'user-entered' ? (
                                 <span className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
                                   <PencilLine className="w-3 h-3" aria-hidden="true" />

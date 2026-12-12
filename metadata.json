@@ -1,6 +1,6 @@
 {
   "name": "BriefReady",
   "description": "Clear briefs. No guessing. Turn messy client messages into quote-verified project briefs, deliverables checklists, and prioritised follow-up questions.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,13 +1,20 @@
 import {
   AlertCircle,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   Eraser,
+  FileUp,
   HelpCircle,
   Loader2,
+  Mic,
   PenLine,
   Play,
+  Square,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   AnimatePresence,
@@ -16,11 +23,101 @@ import {
   useReducedMotion,
   useSpring,
 } from 'motion/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AnalysisResult, SamplePreset } from '../types/brief.ts';
+import {
+  MAX_INGEST_CHARS,
+  buildWhatsAppTextForSender,
+  truncateAtParagraphBoundary,
+  type IngestSuccessPayload,
+} from '../utils/textIngest.ts';
+import type { IngestLogMeta } from '../utils/workspaceLogic.ts';
 import { RedPenGraphic } from './RedPenGraphic.tsx';
 
 export const MAX_REQUEST_CHARS = 3000;
+const MAX_CLIENT_DOC_BYTES = 5 * 1024 * 1024;
+const MAX_CLIENT_AUDIO_BYTES = 4 * 1024 * 1024;
+const MAX_RECORDING_SECONDS = 180;
+const ACCEPTED_FILE_EXTENSIONS = new Set([
+  '.txt',
+  '.eml',
+  '.zip',
+  '.pdf',
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.webm',
+  '.m4a',
+]);
+const AUDIO_RECORDING_MIME_CANDIDATES = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg;codecs=opus',
+  'audio/ogg',
+];
+
+async function collectAndLogMicDiagnostics(
+  errorName: string,
+  errorMessage: string,
+): Promise<string> {
+  const inFrame = typeof window !== 'undefined' ? window.self !== window.top : false;
+
+  let permissionState = 'unsupported';
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.permissions &&
+    typeof navigator.permissions.query === 'function'
+  ) {
+    try {
+      const status = await navigator.permissions.query({
+        name: 'microphone' as PermissionName,
+      });
+      permissionState = status.state;
+    } catch (permErr) {
+      permissionState = permErr instanceof Error ? `error:${permErr.name}` : 'query-error';
+    }
+  }
+
+  let policyAllows = 'unsupported';
+  if (typeof document !== 'undefined') {
+    const docWithPolicy = document as Document & {
+      permissionsPolicy?: { allowsFeature?: (feature: string) => boolean };
+      featurePolicy?: { allowsFeature?: (feature: string) => boolean };
+    };
+    try {
+      if (typeof docWithPolicy.permissionsPolicy?.allowsFeature === 'function') {
+        policyAllows = String(docWithPolicy.permissionsPolicy.allowsFeature('microphone'));
+      } else if (typeof docWithPolicy.featurePolicy?.allowsFeature === 'function') {
+        policyAllows = String(docWithPolicy.featurePolicy.allowsFeature('microphone'));
+      }
+    } catch (policyErr) {
+      policyAllows = policyErr instanceof Error ? `error:${policyErr.name}` : 'policy-error';
+    }
+  }
+
+  console.warn('[Record voice note] Microphone diagnostics:', {
+    errorName,
+    errorMessage,
+    inFrame,
+    permissionState,
+    policyAllows,
+  });
+
+  return `error.name=${errorName || 'none'} · error.message=${errorMessage || 'none'} · inFrame=${String(inFrame)} · micPermission=${permissionState} · allowsFeature(microphone)=${policyAllows}`;
+}
+
+function formatRecordingTimer(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function getFileExtension(fileName: string): string {
+  const dot = fileName.lastIndexOf('.');
+  return dot >= 0 ? fileName.slice(dot).toLowerCase() : '';
+}
 
 interface PasteStepProps {
   requestText: string;
@@ -39,6 +136,13 @@ interface PasteStepProps {
   isDemoActive: boolean;
   waitingStatusMessage?: string;
   textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
+  onApplyIngest?: (
+    text: string,
+    sourceLabel: string,
+    ingestMeta: IngestLogMeta,
+    runScanImmediately?: boolean,
+  ) => void;
+  readOnly?: boolean;
 }
 
 interface ScanToken {
@@ -83,7 +187,6 @@ function buildScanTokens(text: string): ScanToken[] {
 
   matches.sort((a, b) => a.start - b.start);
 
-  // If pasted text is custom without typical keywords, split sentence chunks smoothly so scan still shows highlights
   if (matches.length === 0) {
     const words = source.split(/(\s+)/);
     return words.map((w, idx) => {
@@ -139,7 +242,7 @@ function buildMarginNotes(
 
     if (unclears[0]) {
       notes.push({
-        id: `n-u0`,
+        id: 'n-u0',
         kind: 'unclear',
         label: 'vague wording',
         detail: unclears[0].point,
@@ -148,7 +251,7 @@ function buildMarginNotes(
     }
     if (clears[0]) {
       notes.push({
-        id: `n-c0`,
+        id: 'n-c0',
         kind: 'clear',
         label: 'clear fact',
         detail: clears[0].point,
@@ -157,7 +260,7 @@ function buildMarginNotes(
     }
     if (unclears[1]) {
       notes.push({
-        id: `n-u1`,
+        id: 'n-u1',
         kind: 'unclear',
         label: 'needs specifics',
         detail: unclears[1].point,
@@ -166,7 +269,7 @@ function buildMarginNotes(
     }
     if (missings[0]) {
       notes.push({
-        id: `n-m0`,
+        id: 'n-m0',
         kind: 'missing',
         label: 'missing gap',
         detail: missings[0].point,
@@ -175,7 +278,7 @@ function buildMarginNotes(
     }
     if (missings[1]) {
       notes.push({
-        id: `n-m1`,
+        id: 'n-m1',
         kind: 'missing',
         label: 'missing gap',
         detail: missings[1].point,
@@ -289,7 +392,6 @@ export function PasteStep({
   onReview,
   onTryBakeryExample,
   onClear,
-  onStartDemo,
   isLoading,
   isScanning,
   scanPreviewResult,
@@ -298,6 +400,8 @@ export function PasteStep({
   isDemoActive,
   waitingStatusMessage = 'Scanning...',
   textareaRef,
+  onApplyIngest,
+  readOnly = false,
 }: PasteStepProps) {
   const prefersReducedMotion = useReducedMotion();
   const [sampleOpen, setSampleOpen] = useState(false);
@@ -305,8 +409,31 @@ export function PasteStep({
   const [isFocused, setIsFocused] = useState(false);
   const [scanProgress, setScanProgress] = useState(0);
 
+  // Task B ingestion state
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [isIngesting, setIsIngesting] = useState(false);
+  const [ingestActionLabel, setIngestActionLabel] = useState<string>('Extracting text...');
+  const [ingestError, setIngestError] = useState<string | null>(null);
+  const [ingestDebugInfo, setIngestDebugInfo] = useState<string | null>(null);
+  const [ingestPayload, setIngestPayload] = useState<IngestSuccessPayload | null>(null);
+  const [ingestReviewText, setIngestReviewText] = useState('');
+  const [selectedWaSender, setSelectedWaSender] = useState<string>('');
+  const [showRemovedParts, setShowRemovedParts] = useState(false);
+
+  // Voice recording state
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+
   const sampleRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const audioUploadInputRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordedChunksRef = useRef<BlobPart[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
+  const recordingStartMsRef = useRef<number>(0);
+  const cancelRecordingFlagRef = useRef<boolean>(false);
 
   // Desktop cursor-follow red pen dot inside the paper sheet
   const cursorX = useMotionValue(-40);
@@ -331,6 +458,38 @@ export function PasteStep({
       document.removeEventListener('keydown', handleEsc);
     };
   }, []);
+
+  const cleanupRecordingResources = useCallback(() => {
+    if (recordingTimerRef.current) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track stop errors
+        }
+      });
+      mediaStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      cancelRecordingFlagRef.current = true;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Ignore
+        }
+      }
+      cleanupRecordingResources();
+    };
+  }, [cleanupRecordingResources]);
 
   // Drive the 2-second scan progress timeline (0 -> 1)
   useEffect(() => {
@@ -365,7 +524,6 @@ export function PasteStep({
     [requestText, scanPreviewResult],
   );
 
-  // Target counts for live counter during 2-second scan
   const targetCounts = useMemo(() => {
     if (scanPreviewResult) {
       return {
@@ -385,11 +543,382 @@ export function PasteStep({
 
   const liveClearCount = Math.round(targetCounts.clear * Math.min(1, scanProgress * 1.15));
   const liveUnclearCount = Math.round(targetCounts.unclear * Math.min(1, scanProgress * 1.1));
-  const liveMissingCount = Math.round(targetCounts.missing * Math.max(0, (scanProgress - 0.35) / 0.65));
+  const liveMissingCount = Math.round(
+    targetCounts.missing * Math.max(0, (scanProgress - 0.35) / 0.65),
+  );
 
   const charCount = requestText.length;
   const isOverLimit = charCount > MAX_REQUEST_CHARS;
   const busy = isLoading || isScanning;
+  const controlsDisabled = isDemoActive || busy || readOnly || isIngesting;
+
+  const focusPasteTextarea = useCallback(() => {
+    window.setTimeout(() => {
+      textareaRef?.current?.focus();
+    }, 40);
+  }, [textareaRef]);
+
+  const handlePasteTextInstead = useCallback(() => {
+    setIngestError(null);
+    setIngestDebugInfo(null);
+    setIngestPayload(null);
+    setIngestReviewText('');
+    setSelectedWaSender('');
+    setShowRemovedParts(false);
+    focusPasteTextarea();
+  }, [focusPasteTextarea]);
+
+  const uploadBlobForIngest = useCallback(
+    async (file: File | Blob, fileName: string, options?: { durationSec?: number; isAudio?: boolean }) => {
+      setIngestDebugInfo(null);
+      const ext = getFileExtension(fileName);
+      if (!ACCEPTED_FILE_EXTENSIONS.has(ext)) {
+        setIngestError(
+          'Unsupported file type. Upload .txt, .eml, .zip (WhatsApp export), .pdf, or audio (.mp3, .wav, .ogg, .webm, .m4a).',
+        );
+        return;
+      }
+
+      if (file.size === 0) {
+        setIngestError('This file is empty. Please choose another file or paste text instead.');
+        return;
+      }
+
+      const isAudioFile =
+        options?.isAudio || ['.webm', '.ogg', '.mp3', '.wav', '.m4a'].includes(ext);
+      if (isAudioFile && file.size > MAX_CLIENT_AUDIO_BYTES) {
+        setIngestError(
+          'Audio files must be 4 MB or smaller. Record a shorter voice note or paste text instead.',
+        );
+        return;
+      }
+      if (!isAudioFile && file.size > MAX_CLIENT_DOC_BYTES) {
+        setIngestError(
+          'Document files must be 5 MB or smaller. Upload a smaller file or paste text instead.',
+        );
+        return;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setIngestError(
+          isAudioFile
+            ? 'You appear to be offline — voice transcription requires an internet connection. Paste text instead.'
+            : 'You appear to be offline. Reconnect or paste text instead.',
+        );
+        return;
+      }
+
+      setIngestError(null);
+      setIngestDebugInfo(null);
+      setIsIngesting(true);
+      setIngestActionLabel(
+        isAudioFile ? 'Transcribing voice note...' : `Reading ${fileName}...`,
+      );
+
+      try {
+        const formData = new FormData();
+        formData.append('file', file, fileName);
+        if (typeof options?.durationSec === 'number') {
+          formData.append('durationSec', String(Math.round(options.durationSec)));
+        }
+
+        const res = await fetch('/api/ingest', {
+          method: 'POST',
+          body: formData,
+        });
+
+        const raw = await res.text();
+        let data: Record<string, unknown> | null = null;
+        if (raw) {
+          try {
+            data = JSON.parse(raw) as Record<string, unknown>;
+          } catch {
+            data = null;
+          }
+        }
+
+        if (!res.ok) {
+          const msg =
+            typeof data?.message === 'string' && data.message.trim()
+              ? data.message.trim()
+              : typeof data?.error === 'string' && data.error.trim()
+                ? data.error.trim()
+                : `Could not read this file (${res.status}). Please paste text instead.`;
+          setIngestError(msg);
+          return;
+        }
+
+        if (!data || data.ok !== true || typeof data.text !== 'string') {
+          setIngestError('Received an unexpected response while reading this file. Please paste text instead.');
+          return;
+        }
+
+        const payload = data as unknown as IngestSuccessPayload;
+        setIngestPayload(payload);
+        setShowRemovedParts(false);
+
+        if (payload.kind === 'whatsapp' && payload.whatsapp) {
+          const onlySender =
+            payload.whatsapp.senders.length === 1 ? payload.whatsapp.senders[0] : '';
+          setSelectedWaSender(onlySender);
+        } else {
+          setSelectedWaSender('');
+        }
+        setIngestReviewText(payload.text);
+      } catch (err: unknown) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setIngestError('You appear to be offline. Please paste text instead.');
+        } else if (err instanceof TypeError) {
+          setIngestError('Network error while uploading the file. Check your connection or paste text instead.');
+        } else {
+          setIngestError('Could not process this file right now. Please paste text instead.');
+        }
+      } finally {
+        setIsIngesting(false);
+      }
+    },
+    [],
+  );
+
+  const stopRecording = useCallback((cancel = false) => {
+    cancelRecordingFlagRef.current = cancel;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        cleanupRecordingResources();
+      }
+    } else {
+      cleanupRecordingResources();
+    }
+    setIsRecording(false);
+  }, [cleanupRecordingResources]);
+
+  const startRecording = useCallback(async () => {
+    if (controlsDisabled || isRecording) return;
+    setIngestError(null);
+    setIngestDebugInfo(null);
+
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      const diag = await collectAndLogMicDiagnostics(
+        'MissingMediaDevices',
+        'navigator.mediaDevices.getUserMedia is unavailable',
+      );
+      setIngestDebugInfo(diag);
+      setIngestError('Recording needs a secure page. Open the app in its own tab');
+      return;
+    }
+
+    if (typeof MediaRecorder === 'undefined') {
+      const diag = await collectAndLogMicDiagnostics(
+        'MissingMediaRecorder',
+        'MediaRecorder is not supported in this browser',
+      );
+      setIngestDebugInfo(diag);
+      setIngestError(
+        'Voice recording is not supported in this browser. Upload an audio file or paste text instead.',
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+
+      const supportedMime = AUDIO_RECORDING_MIME_CANDIDATES.find((m) => {
+        try {
+          return typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m);
+        } catch {
+          return false;
+        }
+      });
+
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+
+      recordedChunksRef.current = [];
+      cancelRecordingFlagRef.current = false;
+      recordingStartMsRef.current = Date.now();
+      setRecordingSec(0);
+      setIsRecording(true);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev: BlobEvent) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        cleanupRecordingResources();
+        setIsRecording(false);
+        setIngestError('Microphone recording encountered an error. Please try again or paste text instead.');
+      };
+
+      recorder.onstop = () => {
+        const elapsedSec = Math.max(
+          1,
+          Math.round((Date.now() - recordingStartMsRef.current) / 1000),
+        );
+        const wasCancelled = cancelRecordingFlagRef.current;
+        const mimeType = recorder.mimeType || supportedMime || 'audio/webm';
+        const blob = new Blob(recordedChunksRef.current, { type: mimeType });
+        recordedChunksRef.current = [];
+        cleanupRecordingResources();
+        setIsRecording(false);
+
+        if (wasCancelled) return;
+        if (blob.size === 0) {
+          setIngestError('No audio was captured from your microphone. Please try again or paste text instead.');
+          return;
+        }
+
+        const lowerMime = mimeType.toLowerCase();
+        const ext = lowerMime.includes('mp4')
+          ? '.m4a'
+          : lowerMime.includes('ogg')
+            ? '.ogg'
+            : '.webm';
+        void uploadBlobForIngest(blob, `voice-note${ext}`, {
+          durationSec: Math.min(elapsedSec, MAX_RECORDING_SECONDS),
+          isAudio: true,
+        });
+      };
+
+      recorder.start(500);
+      recordingTimerRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recordingStartMsRef.current) / 1000);
+        setRecordingSec(Math.min(MAX_RECORDING_SECONDS, elapsed));
+        if (elapsed >= MAX_RECORDING_SECONDS) {
+          stopRecording(false);
+        }
+      }, 250);
+    } catch (err: unknown) {
+      cleanupRecordingResources();
+      setIsRecording(false);
+      const errName =
+        err instanceof DOMException || err instanceof Error ? err.name : 'UnknownError';
+      const errMessage =
+        err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+      const diag = await collectAndLogMicDiagnostics(errName, errMessage);
+      setIngestDebugInfo(diag);
+
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setIngestError(
+          'Microphone is blocked here. Open the app in its own tab, or click the lock icon, set Microphone to Allow and reload',
+        );
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setIngestError('No microphone was found. Connect one or upload an audio file');
+      } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+        setIngestError('The microphone is in use by another app');
+      } else {
+        setIngestError(
+          errMessage
+            ? `Could not start microphone recording: ${errMessage}`
+            : 'Could not start microphone recording. Check your mic settings or paste text instead.',
+        );
+      }
+    }
+  }, [cleanupRecordingResources, controlsDisabled, isRecording, stopRecording, uploadBlobForIngest]);
+
+  const handleChangeWhatsAppSender = (sender: string) => {
+    setSelectedWaSender(sender);
+    if (!ingestPayload?.whatsapp) return;
+    const combined = buildWhatsAppTextForSender(
+      ingestPayload.whatsapp.messages,
+      sender || null,
+    );
+    const trunc = truncateAtParagraphBoundary(combined, MAX_INGEST_CHARS);
+    setIngestReviewText(trunc.text);
+  };
+
+  const resolvedSourceChip = useMemo(() => {
+    if (!ingestPayload) return '';
+    if (ingestPayload.kind === 'whatsapp' && selectedWaSender) {
+      return `From WhatsApp export · ${selectedWaSender}`;
+    }
+    return ingestPayload.sourceChip;
+  }, [ingestPayload, selectedWaSender]);
+
+  const reviewWarnings = useMemo(() => {
+    if (!ingestPayload) return [];
+    const list: string[] = [];
+    if (ingestPayload.kind === 'audio') {
+      list.push('Transcribed by AI, may contain errors');
+    }
+    if (ingestPayload.kind === 'whatsapp' && ingestPayload.whatsapp) {
+      if (ingestPayload.whatsapp.senders.length > 1 && !selectedWaSender) {
+        list.push('Pick which sender is the client below to isolate their messages.');
+      }
+      if (
+        ingestPayload.whatsapp.skippedSystemCount > 0 ||
+        ingestPayload.whatsapp.skippedMediaCount > 0
+      ) {
+        list.push(
+          `Skipped ${ingestPayload.whatsapp.skippedSystemCount} system line${ingestPayload.whatsapp.skippedSystemCount === 1 ? '' : 's'} and ${ingestPayload.whatsapp.skippedMediaCount} media placeholder${ingestPayload.whatsapp.skippedMediaCount === 1 ? '' : 's'}.`,
+        );
+      }
+      const rawCombined = buildWhatsAppTextForSender(
+        ingestPayload.whatsapp.messages,
+        selectedWaSender || null,
+      );
+      const dynamicTrunc = truncateAtParagraphBoundary(rawCombined, MAX_INGEST_CHARS);
+      if (dynamicTrunc.warning) list.push(dynamicTrunc.warning);
+      return list;
+    }
+
+    for (const w of ingestPayload.warnings) {
+      if (ingestPayload.kind === 'audio' && w === 'Transcribed by AI, may contain errors') {
+        continue;
+      }
+      list.push(w);
+    }
+    return list;
+  }, [ingestPayload, selectedWaSender]);
+
+  const applyIngestReview = (runScanImmediately: boolean) => {
+    if (!ingestPayload) return;
+    const finalText = ingestReviewText.trim();
+    if (!finalText) {
+      setIngestError('Review text is empty. Paste or keep some text before applying.');
+      return;
+    }
+
+    const meta: IngestLogMeta = {
+      kind: ingestPayload.kind,
+      fileName: ingestPayload.fileName,
+      sourceChip: resolvedSourceChip,
+      charCount: finalText.length,
+      truncated: ingestPayload.truncation.truncated,
+      cutChars: ingestPayload.truncation.cutChars,
+      ...(ingestPayload.kind === 'whatsapp' && selectedWaSender
+        ? { selectedSender: selectedWaSender }
+        : {}),
+      ...(reviewWarnings.length > 0 ? { warnings: reviewWarnings } : {}),
+    };
+
+    if (onApplyIngest) {
+      onApplyIngest(finalText, resolvedSourceChip, meta, runScanImmediately);
+    } else {
+      onChangeRequestText(finalText);
+      if (runScanImmediately && finalText.length <= MAX_REQUEST_CHARS) {
+        onReview();
+      }
+    }
+
+    setIngestPayload(null);
+    setIngestReviewText('');
+    setSelectedWaSender('');
+    setShowRemovedParts(false);
+    setIngestError(null);
+    setIngestDebugInfo(null);
+  };
 
   const handleSheetMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (prefersReducedMotion || !sheetRef.current) return;
@@ -398,6 +927,33 @@ export function PasteStep({
     cursorY.set(e.clientY - rect.top - 5);
     if (!cursorVisible) setCursorVisible(true);
   };
+
+  const handleSheetDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (controlsDisabled || isRecording) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isDraggingFile) setIsDraggingFile(true);
+  };
+
+  const handleSheetDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!sheetRef.current) return;
+    const related = e.relatedTarget as Node | null;
+    if (!related || !sheetRef.current.contains(related)) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleSheetDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    if (controlsDisabled || isRecording) return;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    void uploadBlobForIngest(file, file.name);
+  };
+
+  const reviewCharCount = ingestReviewText.length;
+  const reviewOverAnalyzeLimit = reviewCharCount > MAX_REQUEST_CHARS;
 
   return (
     <section aria-labelledby="paste-step-heading" className="space-y-8">
@@ -443,11 +999,14 @@ export function PasteStep({
             setCursorVisible(false);
           }}
           onMouseMove={handleSheetMouseMove}
+          onDragOver={handleSheetDragOver}
+          onDragLeave={handleSheetDragLeave}
+          onDrop={handleSheetDrop}
           initial={prefersReducedMotion ? { rotate: 0 } : { rotate: -1 }}
           animate={{
             rotate: prefersReducedMotion
               ? 0
-              : isHovered || isFocused || isScanning
+              : isHovered || isFocused || isScanning || isDraggingFile || Boolean(ingestPayload)
                 ? 0
                 : -1,
           }}
@@ -463,6 +1022,20 @@ export function PasteStep({
               transition={{ duration: 0.14 }}
               className="hidden md:block pointer-events-none absolute top-0 left-0 z-30 w-2.5 h-2.5 rounded-full bg-[#D93A22] ring-4 ring-[#D93A22]/20"
             />
+          )}
+
+          {/* Drag-and-Drop Overlay */}
+          {isDraggingFile && !controlsDisabled && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-40 rounded-b-[10px] border-2 border-dashed border-[#D93A22] bg-[#FBF8F1]/90 flex flex-col items-center justify-center gap-2 p-6 text-center"
+            >
+              <FileUp className="w-8 h-8 text-[#D93A22]" />
+              <p className="font-serif text-2xl text-[var(--ink)]">Drop client file here</p>
+              <p className="text-xs text-[var(--ink-muted)]">
+                .txt, .eml email, WhatsApp .txt or .zip, text .pdf (up to 5 MB), or voice note (up to 4 MB)
+              </p>
+            </div>
           )}
 
           {/* Torn-Edge Paper Top */}
@@ -491,14 +1064,107 @@ export function PasteStep({
                 )}
               </div>
 
-              {!isDemoActive && !busy && (
-                <div className="relative flex items-center gap-2" ref={sampleRef}>
+              {!isDemoActive && !busy && !readOnly && (
+                <div className="relative flex flex-wrap items-center gap-2" ref={sampleRef}>
+                  <label
+                    className={`neo-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap focus-within:ring-2 focus-within:ring-[var(--accent)] ${
+                      isIngesting || isRecording
+                        ? 'opacity-45 cursor-not-allowed'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    <span>Choose file</span>
+                    <input
+                      ref={uploadInputRef}
+                      type="file"
+                      disabled={isIngesting || isRecording}
+                      accept=".txt,.eml,.zip,.pdf,.mp3,.wav,.ogg,.webm,.m4a,text/plain,message/rfc822,application/pdf,application/zip,audio/*"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          await uploadBlobForIngest(file, file.name);
+                        } finally {
+                          if (uploadInputRef.current) uploadInputRef.current.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+
+                  {!isRecording ? (
+                    <button
+                      type="button"
+                      disabled={isIngesting}
+                      onClick={() => void startRecording()}
+                      className="neo-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap disabled:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    >
+                      <Mic className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                      <span>Record voice note</span>
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--accent)] bg-[var(--bg-card)] px-2.5 py-1">
+                      <span className="inline-block w-2 h-2 rounded-full bg-[#D93A22] animate-pulse" aria-hidden="true" />
+                      <span
+                        aria-live="polite"
+                        className="text-xs font-mono font-semibold tabular-nums text-[var(--accent-text)]"
+                      >
+                        {formatRecordingTimer(recordingSec)} / 03:00
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => stopRecording(false)}
+                        className="neo-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-[4px]"
+                      >
+                        <Square className="w-3 h-3" aria-hidden="true" />
+                        <span>Stop &amp; transcribe</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stopRecording(true)}
+                        aria-label="Cancel voice recording"
+                        className="p-1 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] rounded"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
+
+                  <label
+                    className={`neo-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap focus-within:ring-2 focus-within:ring-[var(--accent)] ${
+                      isIngesting || isRecording
+                        ? 'opacity-45 cursor-not-allowed'
+                        : 'cursor-pointer'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    <span>Upload audio file</span>
+                    <input
+                      ref={audioUploadInputRef}
+                      type="file"
+                      disabled={isIngesting || isRecording}
+                      accept=".mp3,.wav,.ogg,.webm,.m4a,audio/*"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          await uploadBlobForIngest(file, file.name, { isAudio: true });
+                        } finally {
+                          if (audioUploadInputRef.current) audioUploadInputRef.current.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+
                   <button
                     type="button"
+                    disabled={isIngesting || isRecording}
                     onClick={() => setSampleOpen((prev) => !prev)}
                     aria-expanded={sampleOpen}
                     aria-haspopup="menu"
-                    className="neo-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                    className="neo-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold whitespace-nowrap disabled:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
                     <span>Load sample</span>
                     <ChevronDown className="w-3.5 h-3.5 text-[var(--ink)]" aria-hidden="true" />
@@ -516,6 +1182,9 @@ export function PasteStep({
                           type="button"
                           role="menuitem"
                           onClick={() => {
+                            setIngestPayload(null);
+                            setIngestError(null);
+                            setIngestDebugInfo(null);
                             onSelectSample(sample);
                             setSampleOpen(false);
                           }}
@@ -534,6 +1203,242 @@ export function PasteStep({
                 </div>
               )}
             </div>
+
+            {/* Ingestion Progress / Friendly Error Banner */}
+            {(isIngesting || ingestError) && (
+              <div className="px-5 sm:px-8 pt-4 space-y-3 bg-[#FFFFFF]">
+                {isIngesting && (
+                  <div
+                    role="status"
+                    className="rounded-[6px] border border-[var(--ink)]/30 bg-[var(--bg-paper)] px-4 py-3 flex items-center gap-2.5 text-sm font-medium text-[var(--ink)]"
+                  >
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)] shrink-0" aria-hidden="true" />
+                    <span>{ingestActionLabel}</span>
+                  </div>
+                )}
+
+                {ingestError && (
+                  <div
+                    role="alert"
+                    className="rounded-[6px] border border-dashed border-[var(--accent)] bg-[var(--bg-paper)] px-4 py-3.5 text-sm text-[var(--ink)] space-y-2.5"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 mt-0.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                      <div className="flex-1 space-y-2">
+                        <p className="font-semibold text-[var(--accent-text)]">{ingestError}</p>
+                        {ingestDebugInfo && (
+                          <p className="text-[11px] font-mono text-[var(--ink-muted)] break-all">
+                            {ingestDebugInfo}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={handlePasteTextInstead}
+                            className="neo-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[4px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                          >
+                            <span>Paste text instead</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIngestError(null);
+                              setIngestDebugInfo(null);
+                            }}
+                            className="neo-btn-secondary inline-flex items-center px-3 py-1.5 text-xs font-semibold rounded-[4px]"
+                          >
+                            <span>Dismiss</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Editable REVIEW Box for Ingested Files & Voice Notes */}
+            {ingestPayload && !isScanning && (
+              <div
+                aria-label="Review extracted text before scanning"
+                className="m-5 sm:mx-8 sm:my-5 rounded-[6px] border-2 border-[var(--ink)] bg-[var(--bg-paper)] p-4 sm:p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-[var(--ink)]/20">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-[var(--accent-text)]">
+                        Review extracted text
+                      </span>
+                      <span className="rounded-[4px] border border-[var(--ink)]/30 bg-[#FFFFFF] px-2 py-0.5 text-xs font-semibold text-[var(--ink)]">
+                        {resolvedSourceChip}
+                      </span>
+                      {ingestPayload.pdfMeta && (
+                        <span className="text-xs text-[var(--ink-muted)] tabular-nums">
+                          {ingestPayload.pdfMeta.pageCount}{' '}
+                          {ingestPayload.pdfMeta.pageCount === 1 ? 'page' : 'pages'}
+                        </span>
+                      )}
+                      {ingestPayload.encoding && (
+                        <span className="text-[11px] font-mono text-[var(--ink-muted)]">
+                          {ingestPayload.encoding}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Edit or trim this text before sending it to the red-pen scanner.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handlePasteTextInstead}
+                    className="neo-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-[4px]"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Paste text instead</span>
+                  </button>
+                </div>
+
+                {/* Warnings (AI transcription note, truncation, skipped lines) */}
+                {reviewWarnings.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {reviewWarnings.map((warn, idx) => (
+                      <li
+                        key={idx}
+                        className="rounded-[4px] border border-[var(--status-unclear)] bg-[#FFFFFF] px-3 py-2 text-xs text-[var(--ink)] flex items-start gap-2"
+                      >
+                        <HelpCircle
+                          className="w-3.5 h-3.5 text-[var(--status-unclear)] shrink-0 mt-0.5"
+                          aria-hidden="true"
+                        />
+                        <span>{warn}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {/* WhatsApp Client Sender Picker */}
+                {ingestPayload.kind === 'whatsapp' && ingestPayload.whatsapp && (
+                  <div className="rounded-[4px] border border-[var(--ink)]/25 bg-[#FFFFFF] p-3 space-y-2">
+                    <label
+                      htmlFor="wa-sender-select"
+                      className="block text-xs font-semibold text-[var(--ink)]"
+                    >
+                      Which sender is the client? ({ingestPayload.whatsapp.senders.length} senders found)
+                    </label>
+                    <select
+                      id="wa-sender-select"
+                      value={selectedWaSender}
+                      onChange={(e) => handleChangeWhatsAppSender(e.target.value)}
+                      className="w-full sm:w-auto min-w-[240px] rounded-[4px] border border-[var(--ink)] bg-[var(--bg-paper)] px-3 py-2 text-xs font-semibold text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                    >
+                      <option value="">All senders combined</option>
+                      {ingestPayload.whatsapp.senders.map((sender) => (
+                        <option key={sender} value={sender}>
+                          Client: {sender}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* EML Removed Parts Toggle (Quoted Replies / Signatures) */}
+                {ingestPayload.kind === 'eml' &&
+                  ingestPayload.removedParts &&
+                  ingestPayload.removedParts.length > 0 && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        aria-expanded={showRemovedParts}
+                        onClick={() => setShowRemovedParts((prev) => !prev)}
+                        className="neo-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[4px]"
+                      >
+                        {showRemovedParts ? (
+                          <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {showRemovedParts
+                            ? `Hide removed parts (${ingestPayload.removedParts.length})`
+                            : `Show removed parts (${ingestPayload.removedParts.length})`}
+                        </span>
+                      </button>
+
+                      {showRemovedParts && (
+                        <div className="rounded-[4px] border border-dashed border-[var(--ink)]/35 bg-[#FFFFFF] p-3 space-y-2 max-h-56 overflow-y-auto">
+                          <div className="text-[11px] font-semibold text-[var(--ink-muted)] uppercase">
+                            Removed quoted replies &amp; email signatures
+                          </div>
+                          {ingestPayload.removedParts.map((part, idx) => (
+                            <pre
+                              key={idx}
+                              className="whitespace-pre-wrap break-words font-mono text-xs text-[var(--ink-muted)] border-t border-[var(--ink)]/15 pt-2 first:border-t-0 first:pt-0"
+                            >
+                              {part}
+                            </pre>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                {/* Editable Review Textarea */}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="ingest-review-textarea"
+                      className="text-xs font-semibold text-[var(--ink)]"
+                    >
+                      Extracted message (editable)
+                    </label>
+                    <span
+                      className={`text-xs tabular-nums font-medium ${
+                        reviewOverAnalyzeLimit
+                          ? 'text-[var(--status-unclear-text)] font-semibold'
+                          : 'text-[var(--ink-muted)]'
+                      }`}
+                    >
+                      {reviewCharCount.toLocaleString()} / {MAX_INGEST_CHARS.toLocaleString()} max review ·{' '}
+                      {MAX_REQUEST_CHARS.toLocaleString()} max scan
+                    </span>
+                  </div>
+                  <textarea
+                    id="ingest-review-textarea"
+                    rows={7}
+                    value={ingestReviewText}
+                    onChange={(e) => setIngestReviewText(e.target.value)}
+                    className="w-full rounded-[4px] border border-[var(--ink)] bg-[#FFFFFF] p-3 text-sm leading-relaxed text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] resize-y"
+                  />
+                  {reviewOverAnalyzeLimit && (
+                    <p className="text-xs text-[var(--status-unclear-text)] font-medium">
+                      This extracted text is {reviewCharCount.toLocaleString()} characters. Brief scanning handles up to {MAX_REQUEST_CHARS.toLocaleString()} characters at once — trim it here or click &ldquo;Use this text&rdquo; to edit before scanning.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!ingestReviewText.trim() || reviewOverAnalyzeLimit}
+                    onClick={() => applyIngestReview(true)}
+                    className="neo-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-[5px] disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <PenLine className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Use &amp; mark it up</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!ingestReviewText.trim()}
+                    onClick={() => applyIngestReview(false)}
+                    className="neo-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-[5px] disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Check className="w-3.5 h-3.5 text-[var(--status-clear)]" aria-hidden="true" />
+                    <span>Use this text</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Ruled Sheet Body OR Live 2-Second Red-Pen Scan */}
             <div className="relative">
@@ -681,9 +1586,9 @@ export function PasteStep({
                       onFocus={() => setIsFocused(true)}
                       onBlur={() => setIsFocused(false)}
                       onChange={(e) => onChangeRequestText(e.target.value)}
-                      readOnly={isDemoActive || busy}
+                      readOnly={isDemoActive || busy || readOnly}
                       rows={7}
-                      placeholder="Paste an email, WhatsApp chat, or messy voice-note transcript here..."
+                      placeholder="Paste an email, WhatsApp chat, or drop a .txt / .eml / .pdf / .zip / voice note onto this sheet..."
                       className="w-full bg-transparent text-[18px] leading-[36px] text-[var(--ink)] placeholder:text-[var(--ink-disabled)] focus:outline-none resize-y"
                     />
                   </motion.div>
@@ -695,7 +1600,7 @@ export function PasteStep({
             <div className="border-t border-[var(--ink)]/15 bg-[#FBF8F1]/65 px-5 sm:px-8 py-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
                 <span>
-                  Sent only to extract and quote-verify your brief. Nothing is stored.
+                  Sent only to extract text or verify quotes. Nothing is saved on the server.
                 </span>
                 <span
                   className={`tabular-nums font-medium ${
@@ -751,12 +1656,12 @@ export function PasteStep({
                 </div>
               )}
 
-              {!isDemoActive && (
+              {!isDemoActive && !readOnly && (
                 <div className="flex flex-wrap items-center gap-3.5">
                   <button
                     type="button"
                     onClick={onReview}
-                    disabled={busy || !requestText.trim() || isOverLimit}
+                    disabled={busy || !requestText.trim() || isOverLimit || isIngesting || isRecording}
                     className="neo-btn-primary inline-flex items-center justify-center gap-2.5 px-8 py-3.5 min-h-[54px] text-base font-semibold disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-paper)]"
                   >
                     {busy ? (
@@ -775,7 +1680,7 @@ export function PasteStep({
                   <button
                     type="button"
                     onClick={onTryBakeryExample}
-                    disabled={busy}
+                    disabled={busy || isIngesting || isRecording}
                     className="neo-btn-secondary inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[54px] text-sm sm:text-base font-semibold disabled:opacity-45 whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
                   >
                     <span>Try the bakery example</span>
@@ -784,8 +1689,14 @@ export function PasteStep({
 
                   <button
                     type="button"
-                    onClick={onClear}
-                    disabled={busy || (!requestText && !hasResult)}
+                    onClick={() => {
+                      setIngestPayload(null);
+                      setIngestError(null);
+                      setIngestDebugInfo(null);
+                      setIngestReviewText('');
+                      onClear();
+                    }}
+                    disabled={busy || isRecording || (!requestText && !hasResult && !ingestPayload)}
                     className="inline-flex items-center justify-center gap-1.5 px-3.5 py-3 min-h-[54px] text-sm font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-[6px]"
                   >
                     <Eraser className="w-4 h-4" aria-hidden="true" />
@@ -799,7 +1710,7 @@ export function PasteStep({
 
         {/* Red Pen Illustration Resting Beside Paper Sheet */}
         <div className="hidden lg:flex w-20 shrink-0 items-center justify-center">
-          <RedPenGraphic active={isHovered || isFocused || isScanning} />
+          <RedPenGraphic active={isHovered || isFocused || isScanning || isDraggingFile} />
         </div>
       </div>
 
