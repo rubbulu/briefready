@@ -44,6 +44,7 @@ import {
   ingestUploadedBuffer,
 } from './server/ingest.ts';
 import { runIngestFixtureSuite } from './server/ingestFixtures.ts';
+import { MAX_SCAN_CHARS } from './src/utils/scanLimits.ts';
 
 dotenv.config();
 
@@ -51,7 +52,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const MAX_INPUT_CHARS = 3000;
+const MAX_INPUT_CHARS = MAX_SCAN_CHARS;
 
 const MODEL_CHAIN = [
   'gemini-4-hydrogen',
@@ -3797,7 +3798,7 @@ async function createApp() {
     next();
   });
   seedPreCachedSamples();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '1mb' }));
   app.use(
     (
       err: unknown,

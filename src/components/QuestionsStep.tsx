@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { QuestionItem } from '../types/brief.ts';
+import { truncateAtParagraphBoundary } from '../utils/textIngest.ts';
 import { MAX_REQUEST_CHARS, ReviewSkeletonShimmer } from './PasteStep.tsx';
 
 interface QuestionsStepProps {
@@ -105,6 +106,16 @@ export function QuestionsStep({
   const prefersReducedMotion = useReducedMotion();
   const selectedCount = questions.filter((q) => q.included).length;
   const isReplyOverLimit = replyText.length > MAX_REQUEST_CHARS;
+  const replyCutPreview = isReplyOverLimit
+    ? (() => {
+        const res = truncateAtParagraphBoundary(replyText, MAX_REQUEST_CHARS);
+        return {
+          text: res.text,
+          cutChars: Math.max(0, replyText.length - res.text.length),
+          keptLength: res.text.length,
+        };
+      })()
+    : null;
 
   let runningNumber = 0;
 
@@ -402,11 +413,21 @@ export function QuestionsStep({
                   <div className="flex-1">
                     <p className="font-semibold text-[var(--accent-text)]">
                       {replyErrorMessage ||
-                        (isReplyOverLimit
-                          ? `Your reply is ${replyText.length.toLocaleString()} characters, which is over the ${MAX_REQUEST_CHARS.toLocaleString()}-character limit. Please shorten it before updating.`
+                        (isReplyOverLimit && replyCutPreview
+                          ? `Your reply is ${replyText.length.toLocaleString()} characters, which is over the ${MAX_REQUEST_CHARS.toLocaleString()}-character limit. Cutting at a paragraph boundary will cut ${replyCutPreview.cutChars.toLocaleString()} characters and keep ${replyCutPreview.keptLength.toLocaleString()}.`
                           : 'Only blank spaces detected — paste your client’s written reply to update.')}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
+                      {isReplyOverLimit && replyCutPreview && (
+                        <button
+                          type="button"
+                          onClick={() => onChangeReplyText(replyCutPreview.text)}
+                          disabled={isLoading}
+                          className="neo-btn-secondary px-3 py-1 text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                        >
+                          Cut at paragraph boundary (-{replyCutPreview.cutChars.toLocaleString()} chars)
+                        </button>
+                      )}
                       {replyErrorMessage && (
                         <button
                           type="button"

@@ -31,10 +31,11 @@ import {
   truncateAtParagraphBoundary,
   type IngestSuccessPayload,
 } from '../utils/textIngest.ts';
+import { MAX_SCAN_CHARS } from '../utils/scanLimits.ts';
 import type { IngestLogMeta } from '../utils/workspaceLogic.ts';
 import { RedPenGraphic } from './RedPenGraphic.tsx';
 
-export const MAX_REQUEST_CHARS = 3000;
+export const MAX_REQUEST_CHARS = MAX_SCAN_CHARS;
 const MAX_CLIENT_DOC_BYTES = 5 * 1024 * 1024;
 const MAX_CLIENT_AUDIO_BYTES = 4 * 1024 * 1024;
 const MAX_RECORDING_SECONDS = 180;
@@ -549,6 +550,15 @@ export function PasteStep({
 
   const charCount = requestText.length;
   const isOverLimit = charCount > MAX_REQUEST_CHARS;
+  const overLimitCutPreview = useMemo(() => {
+    if (!isOverLimit) return null;
+    const res = truncateAtParagraphBoundary(requestText, MAX_REQUEST_CHARS);
+    return {
+      text: res.text,
+      cutChars: Math.max(0, requestText.length - res.text.length),
+      keptLength: res.text.length,
+    };
+  }, [isOverLimit, requestText]);
   const busy = isLoading || isScanning;
   const controlsDisabled = isDemoActive || busy || readOnly || isIngesting;
 
@@ -1626,11 +1636,21 @@ export function PasteStep({
                     <div className="flex-1">
                       <p className="font-semibold text-[var(--accent-text)]">
                         {errorMessage ||
-                          (isOverLimit
-                            ? `Your message is ${charCount.toLocaleString()} characters, which is over the ${MAX_REQUEST_CHARS.toLocaleString()}-character limit. Please shorten it before scanning.`
+                          (isOverLimit && overLimitCutPreview
+                            ? `Your message is ${charCount.toLocaleString()} characters, which is over the ${MAX_REQUEST_CHARS.toLocaleString()}-character limit. Cutting at a paragraph boundary will cut ${overLimitCutPreview.cutChars.toLocaleString()} characters (keeping ${overLimitCutPreview.keptLength.toLocaleString()}).`
                             : 'Only blank spaces detected — paste a client message with written words to scan.')}
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-2">
+                        {isOverLimit && overLimitCutPreview && (
+                          <button
+                            type="button"
+                            onClick={() => onChangeRequestText(overLimitCutPreview.text)}
+                            disabled={busy}
+                            className="neo-btn-secondary px-3.5 py-1.5 text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                          >
+                            Cut at paragraph boundary (-{overLimitCutPreview.cutChars.toLocaleString()} chars)
+                          </button>
+                        )}
                         {errorMessage && (
                           <button
                             type="button"

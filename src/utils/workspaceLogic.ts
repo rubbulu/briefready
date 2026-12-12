@@ -19,6 +19,7 @@ import {
   syncQuestionsWithBriefState,
   UNIVERSAL_BRIEF_FIELDS,
 } from './briefState.ts';
+import { MAX_SCAN_CHARS } from './scanLimits.ts';
 import type { WorkspaceDatabase } from '../storage/workspaceDb.ts';
 
 export const BRIEF_FIELD_LABELS: Record<BriefFieldKey, string> = {
@@ -82,7 +83,7 @@ export function buildQuestionsGroupedPayload(questions: QuestionItem[]): {
 
 export function buildRequestContextForReply(
   versions: ProjectVersionRecord[],
-  maxChars = 3000,
+  maxChars = MAX_SCAN_CHARS,
 ): string {
   if (versions.length === 0) return '';
   const ordered = [...versions].sort((a, b) => a.number - b.number);

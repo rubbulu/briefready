@@ -30,6 +30,7 @@ import {
   formatEventTime,
   formatStickyDateLabel,
 } from '../utils/workspaceLogic.ts';
+import { truncateAtParagraphBoundary } from '../utils/textIngest.ts';
 import { MAX_REQUEST_CHARS } from './PasteStep.tsx';
 
 type ThreadFilter =
@@ -271,6 +272,15 @@ export function ConversationTab({
   };
 
   const isReplyOverLimit = replyDraft.length > MAX_REQUEST_CHARS;
+  const replyCutPreview = useMemo(() => {
+    if (!isReplyOverLimit) return null;
+    const res = truncateAtParagraphBoundary(replyDraft, MAX_REQUEST_CHARS);
+    return {
+      text: res.text,
+      cutChars: Math.max(0, replyDraft.length - res.text.length),
+      keptLength: res.text.length,
+    };
+  }, [isReplyOverLimit, replyDraft]);
 
   const handleReplySubmit = async () => {
     if (!replyDraft.trim() || isReplyOverLimit || isSubmittingReply) return;
@@ -913,12 +923,22 @@ export function ConversationTab({
                   <AlertCircle className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" aria-hidden="true" />
                   <p className="font-semibold text-[var(--accent-text)]">
                     {replyError ||
-                      (isReplyOverLimit
-                        ? `Your reply is ${replyDraft.length.toLocaleString()} characters, over the ${MAX_REQUEST_CHARS.toLocaleString()} limit.`
+                      (isReplyOverLimit && replyCutPreview
+                        ? `Your reply is ${replyDraft.length.toLocaleString()} characters, over the ${MAX_REQUEST_CHARS.toLocaleString()} limit. Cutting at a paragraph boundary will cut ${replyCutPreview.cutChars.toLocaleString()} characters and keep ${replyCutPreview.keptLength.toLocaleString()}.`
                         : 'Only blank spaces detected — paste written words to create the next version.')}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {isReplyOverLimit && replyCutPreview && (
+                    <button
+                      type="button"
+                      onClick={() => setReplyDraft(replyCutPreview.text)}
+                      disabled={isSubmittingReply}
+                      className="neo-btn-secondary px-3 py-1 text-xs font-semibold"
+                    >
+                      Cut at paragraph boundary (-{replyCutPreview.cutChars.toLocaleString()} chars)
+                    </button>
+                  )}
                   {replyError && (
                     <button
                       type="button"
